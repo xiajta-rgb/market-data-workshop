@@ -1,0 +1,2 @@
+# Only needed when /merge or /pivot reads an .xlsx/.xlsm input.
+openpyxl>=3.1,<4

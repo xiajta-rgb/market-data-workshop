@@ -1,0 +1,4 @@
+interface:
+  display_name: "Market Data Foundry"
+  short_description: "Merge, pivot, govern, and query market data"
+  default_prompt: "Use $market-data-foundry to merge category data, generate a governed pivot, and publish the batch index to Feishu."

@@ -1,0 +1,20 @@
+name: validate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate skill and commands
+        run: |
+          python skills/market-data-foundry/scripts/validate_contract.py
+          python skills/market-data-foundry/scripts/market_data.py merge fixtures/products.csv fixtures/sales.csv --output /tmp/merged.csv
+          python skills/market-data-foundry/scripts/market_data.py pivot /tmp/merged.csv --rows 品牌 --metrics 销量,销售额 --output-dir /tmp/pivot
+          python skills/market-data-foundry/scripts/market_data.py ask /tmp/pivot/analysis_summary.json --question "销量前5的品牌是什么？"
