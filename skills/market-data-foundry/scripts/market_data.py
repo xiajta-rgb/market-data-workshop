@@ -40,6 +40,50 @@ def canonical_header(name: str) -> str:
     return FIELD_ALIASES.get(clean.lower(), clean)
 
 
+def metric_for_question(metrics: list[str], question: str) -> str | None:
+    """Choose an evidence metric from a Chinese question without guessing units.
+
+    A common source column is ``月销售额($)`` while a colleague will naturally ask
+    for ``销售额``.  Match the full header first, then a shared market-metric term;
+    preserve the first pivot metric only when the question did not name one.
+    """
+    normalized_question = question.casefold()
+    metric_terms = ("销售额", "销量", "成交价", "市场容量", "商品款数", "cr3", "cr5", "hhi")
+    requested_years = {int(value) for value in re.findall(r"20\d{2}", question)}
+    scored: list[tuple[int, int, int, int, str]] = []
+    for index, metric in enumerate(metrics):
+        normalized_metric = metric.casefold()
+        years = [int(value) for value in re.findall(r"20\d{2}", metric)]
+        score = 0
+        if normalized_metric and normalized_metric in normalized_question:
+            score = 100
+        else:
+            shared_terms = [term for term in metric_terms if term in normalized_metric and term in normalized_question]
+            if shared_terms:
+                score = 10 + len(max(shared_terms, key=len))
+        # With a multi-year evidence pack, prefer the explicitly requested year;
+        # otherwise use the latest period rather than silently answering for the
+        # first (oldest) metric in the JSON list.
+        year_match = 1 if requested_years and requested_years.intersection(years) else 0
+        latest_year = max(years, default=0)
+        scored.append((score, year_match, latest_year, -index, metric))
+    if not scored:
+        return None
+    best_score, _, _, _, best_metric = max(scored)
+    return best_metric if best_score > 0 else (metrics[0] if len(metrics) == 1 else None)
+
+
+def metric_for_term(metrics: list[str], term: str) -> str | None:
+    """Select a concrete output column for a canonical snapshot metric."""
+    exact = next((metric for metric in metrics if metric.casefold() == term.casefold()), None)
+    if exact:
+        return exact
+    candidates = [metric for metric in metrics if term.casefold() in metric.casefold()]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda metric: (max((int(year) for year in re.findall(r"20\d{2}", metric)), default=0), metrics.index(metric)))
+
+
 def key_value(value: Any) -> str:
     return str(value or "").strip().upper()
 
@@ -56,7 +100,15 @@ def number(value: Any) -> float:
         return 0.0
 
 
-def read_rows(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def split_input_selector(raw_path: str) -> tuple[Path, str | None]:
+    """Accept `workbook.xlsx::Sheet Name` without making sheet order a contract."""
+    path_text, separator, sheet_name = raw_path.rpartition("::")
+    if separator and Path(path_text).suffix.lower() in {".xlsx", ".xlsm"}:
+        return Path(path_text), sheet_name.strip() or None
+    return Path(raw_path), None
+
+
+def read_rows(path: Path, sheet_name: str | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     suffix = path.suffix.lower()
     if suffix in {".csv", ".tsv"}:
         delimiter = "\t" if suffix == ".tsv" else ","
@@ -65,10 +117,11 @@ def read_rows(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
             try:
                 with path.open("r", encoding=encoding, newline="") as source:
                     reader = csv.DictReader(source, delimiter=delimiter)
-                    headers = [canonical_header(x) for x in (reader.fieldnames or [])]
+                    raw_headers = [canonical_header(x) for x in (reader.fieldnames or [])]
+                    headers = [header for header in raw_headers if header]
                     if len(headers) != len(set(headers)):
                         raise ValueError(f"字段别名归一后重名: {headers}")
-                    rows = [{canonical_header(k): v for k, v in row.items()} for row in reader]
+                    rows = [{canonical_header(k): v for k, v in row.items() if canonical_header(k)} for row in reader]
                     return rows, headers
             except UnicodeDecodeError as error:
                 last_error = error
@@ -85,14 +138,18 @@ def read_rows(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
         except ImportError as error:
             raise ValueError("读取 xlsx 需要 `pip install -r requirements.txt`") from error
         book = load_workbook(path, read_only=True, data_only=True)
-        sheet = book.active
+        if sheet_name and sheet_name not in book.sheetnames:
+            raise ValueError(f"Excel 不存在工作表 `{sheet_name}`；可用工作表: {book.sheetnames}")
+        sheet = book[sheet_name] if sheet_name else book.active
         values = list(sheet.iter_rows(values_only=True))
         if not values:
             raise ValueError("Excel 没有任何数据")
-        headers = [canonical_header(v) for v in values[0]]
+        indexed_headers = [(index, canonical_header(value)) for index, value in enumerate(values[0])]
+        indexed_headers = [(index, header) for index, header in indexed_headers if header]
+        headers = [header for _, header in indexed_headers]
         if len(headers) != len(set(headers)):
             raise ValueError(f"字段别名归一后重名: {headers}")
-        rows = [{headers[i]: row[i] if i < len(row) else "" for i in range(len(headers))} for row in values[1:]]
+        rows = [{header: row[index] if index < len(row) else "" for index, header in indexed_headers} for row in values[1:]]
         return rows, headers
     raise ValueError(f"不支持的输入格式: {suffix}")
 
@@ -130,8 +187,8 @@ def duplicate_keys(rows: list[dict[str, Any]], key: str) -> list[str]:
 def merge(args: argparse.Namespace) -> int:
     sources = []
     for raw_path in args.inputs:
-        path = Path(raw_path)
-        rows, headers = read_rows(path)
+        path, sheet_name = split_input_selector(raw_path)
+        rows, headers = read_rows(path, sheet_name)
         sources.append((path, rows, headers))
     if len(sources) < 2:
         raise ValueError("/merge 至少需要两个输入表")
@@ -204,8 +261,8 @@ def concentration(rows: list[dict[str, Any]], metric: str) -> dict[str, Any]:
 
 
 def pivot(args: argparse.Namespace) -> int:
-    input_path = Path(args.input)
-    rows, headers = read_rows(input_path)
+    input_path, sheet_name = split_input_selector(args.input)
+    rows, headers = read_rows(input_path, sheet_name)
     dimensions = [canonical_header(item) for item in args.rows.split(",") if item.strip()]
     metrics = [canonical_header(item) for item in args.metrics.split(",") if item.strip()]
     if not dimensions or len(dimensions) > 3:
@@ -248,9 +305,22 @@ def pivot(args: argparse.Namespace) -> int:
 
 def ask(args: argparse.Namespace) -> int:
     summary = json.loads(Path(args.summary).read_text(encoding="utf-8"))
+    if args.pivot:
+        pivots = summary.get("pivots", [])
+        selected = None
+        if args.pivot.isdigit():
+            index = int(args.pivot) - 1
+            selected = pivots[index] if 0 <= index < len(pivots) else None
+        else:
+            selected = next((item for item in pivots if args.pivot in ",".join(item.get("dimensions", []))), None)
+        if not selected:
+            return_error = {"status": "unknown", "reason": f"未找到透视 `{args.pivot}`", "available_pivots": [item.get("dimensions", []) for item in pivots]}
+            print(json.dumps(return_error, ensure_ascii=False, indent=2))
+            return 2
+        summary = {**summary, "dimensions": selected.get("dimensions", []), "results": selected.get("results", [])}
     question = args.question.strip()
     metrics = summary.get("metrics", [])
-    metric = next((item for item in metrics if item.lower() in question.lower()), metrics[0] if metrics else None)
+    metric = metric_for_question(metrics, question)
     answer: dict[str, Any] = {"question": question, "evidence_run_id": summary.get("run_id"), "scope": {"dimensions": summary.get("dimensions"), "source": summary.get("source", {}).get("path")}}
     if not metric:
         answer.update({"status": "unknown", "reason": "证据包没有可回答的指标"})
@@ -281,20 +351,18 @@ FEISHU_SCHEMA = {
     "time_zone": "Asia/Shanghai",
     "tables": [
         {"name": "T1 类目主表", "fields": fields(
-            ("类目唯一ID", "text", {}), ("类目名称", "text", {}), ("一级类目", "text", {}), ("二级类目", "text", {}), ("三级类目", "text", {}), ("站点", "text", {}), ("类目基础属性", "text", {}),
-            ("类目状态", "select", {"multiple": False, "options": [{"name": "启用"}, {"name": "停用"}]}), ("备注", "text", {}), ("创建时间", "created_at", {}), ("更新时间", "updated_at", {}),
+            ("类目ID", "text", {}), ("类目名称", "text", {}), ("类目中文名", "text", {}), ("站点", "text", {}), ("类目层级", "text", {}),
+            ("市场容量（万元）", "number", {"style": {"type": "plain", "precision": 2, "thousands_separator": True}}),
+            ("类目链接", "text", {"style": {"type": "url"}}), ("类目标签", "text", {}),
+            ("状态", "select", {"multiple": False, "options": [{"name": "启用"}, {"name": "停用"}]}),
+            ("创建时间", "created_at", {}), ("更新时间", "updated_at", {}),
         )},
         {"name": "T2 类目分析批次表", "fields": fields(
-            ("批次唯一ID", "text", {}), ("关联类目", "link", {"link_table": "T1 类目主表", "bidirectional": True, "bidirectional_link_field_name": "分析批次"}),
-            ("研发组别", "select", {"multiple": False, "options": [{"name": "未分组"}]}), ("批次编号", "text", {}), ("分析年份", "number", {"style": {"type": "plain", "precision": 0}}),
-            ("分析期间类型", "select", {"multiple": False, "options": [{"name": "年度"}, {"name": "季度"}, {"name": "月度"}, {"name": "自定义"}]}), ("分析期间", "text", {}), ("分析目的", "text", {}),
-            ("分析状态", "select", {"multiple": False, "options": [{"name": "草稿"}, {"name": "处理中"}, {"name": "待复核"}, {"name": "有效"}, {"name": "归档"}, {"name": "失败"}]}), ("负责人", "user", {"multiple": True}),
-            ("明细数据链接", "text", {"style": {"type": "url"}}), ("复盘报告链接", "text", {"style": {"type": "url"}}), ("明细文件指纹", "text", {}), ("明细行数", "number", {"style": {"type": "plain", "precision": 0}}), ("指标定义版本", "text", {}), ("汇总指标快照", "text", {}),
-            ("销量", "number", {"style": {"type": "plain", "precision": 0, "thousands_separator": True}}), ("销售额", "number", {"style": {"type": "currency", "precision": 2, "currency_code": "USD"}}), ("商品款数", "number", {"style": {"type": "plain", "precision": 0}}), ("活跃品牌数", "number", {"style": {"type": "plain", "precision": 0}}), ("平均成交价", "number", {"style": {"type": "currency", "precision": 2, "currency_code": "USD"}}), ("同比", "number", {"style": {"type": "plain", "precision": 4, "percentage": True}}), ("CR3", "number", {"style": {"type": "plain", "precision": 4, "percentage": True}}), ("HHI", "number", {"style": {"type": "plain", "precision": 2}}), ("开始时间", "datetime", {"style": {"format": "yyyy-MM-dd HH:mm"}}), ("完成时间", "datetime", {"style": {"format": "yyyy-MM-dd HH:mm"}}), ("创建时间", "created_at", {}), ("更新时间", "updated_at", {}),
-        )},
-        {"name": "T3 类目年度汇总视图", "fields": fields(
-            ("年度汇总唯一ID", "text", {}), ("关联类目", "link", {"link_table": "T1 类目主表", "bidirectional": True, "bidirectional_link_field_name": "年度汇总"}), ("最新有效批次", "link", {"link_table": "T2 类目分析批次表", "bidirectional": True, "bidirectional_link_field_name": "年度汇总引用"}),
-            ("研发组别", "select", {"multiple": False, "options": [{"name": "未分组"}]}), ("分析年份", "number", {"style": {"type": "plain", "precision": 0}}), ("有效批次编号", "text", {}), ("明细数据链接", "text", {"style": {"type": "url"}}), ("销量", "number", {"style": {"type": "plain", "precision": 0, "thousands_separator": True}}), ("销售额", "number", {"style": {"type": "currency", "precision": 2, "currency_code": "USD"}}), ("商品款数", "number", {"style": {"type": "plain", "precision": 0}}), ("活跃品牌数", "number", {"style": {"type": "plain", "precision": 0}}), ("平均成交价", "number", {"style": {"type": "currency", "precision": 2, "currency_code": "USD"}}), ("同比", "number", {"style": {"type": "plain", "precision": 4, "percentage": True}}), ("CR3", "number", {"style": {"type": "plain", "precision": 4, "percentage": True}}), ("HHI", "number", {"style": {"type": "plain", "precision": 2}}), ("刷新时间", "datetime", {"style": {"format": "yyyy-MM-dd HH:mm"}}), ("刷新依据", "text", {}),
+            ("分析批次ID", "text", {}), ("关联类目", "link", {"link_table": "T1 类目主表", "bidirectional": True, "bidirectional_link_field_name": "分析批次"}),
+            ("研发组", "select", {"multiple": False, "options": [{"name": "未分组"}]}), ("归属年度", "number", {"style": {"type": "plain", "precision": 0}}), ("分析周期", "text", {}), ("分析目的", "text", {}),
+            ("状态", "select", {"multiple": False, "options": [{"name": "草稿"}, {"name": "处理中"}, {"name": "待复核"}, {"name": "有效"}, {"name": "归档"}, {"name": "失败"}]}), ("负责人", "user", {"multiple": True}),
+            ("产出文件", "attachment", {"description": "首次上传快照：完整市场分析 XLSX（含合并明细、透视表与数据洞察）。"}), ("在线工作簿", "text", {"style": {"type": "url"}, "description": "飞书在线电子表格链接；可实时编辑。"}), ("报告文档", "text", {"style": {"type": "url"}}), ("指标快照", "text", {}),
+            ("创建时间", "created_at", {}), ("更新时间", "updated_at", {}),
         )},
     ],
 }
@@ -315,40 +383,55 @@ def feishu_schema(args: argparse.Namespace) -> int:
 
 
 def feishu(args: argparse.Namespace) -> int:
-    """Create a write-ready, but non-executing, three-table publication plan."""
+    """Create a write-ready, but non-executing, two-table publication plan."""
     summary_path = Path(args.summary)
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     results = summary.get("results", [])
     total = lambda field: round(sum(number(row.get(field)) for row in results), 4)
     category_id, group, batch_no = args.category_id.strip(), args.rd_group.strip(), args.batch_no.strip()
-    if not all((category_id, group, batch_no, args.detail_url.strip())):
-        raise ValueError("/feishu 需要 category-id、rd-group、batch-no 和 detail-url")
+    workbook_file = Path(args.workbook_file).expanduser()
+    if not all((category_id, group, batch_no)):
+        raise ValueError("/feishu 需要 category-id、rd-group 与 batch-no")
+    if workbook_file.suffix.lower() not in {".xlsx", ".xlsm"}:
+        raise ValueError("/feishu 只接受 --workbook-file 的 .xlsx 或 .xlsm 完整分析工作簿")
+    if not workbook_file.is_file():
+        raise FileNotFoundError(f"找不到 --workbook-file: {workbook_file}")
+    online_workbook = args.online_workbook_url.strip()
+    if not (online_workbook.startswith("https://") and "/sheets/" in online_workbook):
+        raise ValueError("/feishu 需要有效的 --online-workbook-url 飞书电子表格链接")
+    source_metrics = summary.get("metrics", [])
+    unit_metric = metric_for_term(source_metrics, "销量")
+    revenue_metric = metric_for_term(source_metrics, "销售额")
     metrics = {
-        "销量": total("销量"), "销售额": total("销售额"), "商品款数": total("商品款数"),
+        "销量": total(unit_metric) if unit_metric else None,
+        "销售额": total(revenue_metric) if revenue_metric else None, "商品款数": total("商品款数"),
         "活跃品牌数": len({str(row.get("品牌")) for row in results if row.get("品牌") not in (None, "")}),
     }
-    metrics["平均成交价"] = round(metrics["销售额"] / metrics["销量"], 4) if metrics["销量"] else None
+    metrics["平均成交价"] = round(metrics["销售额"] / metrics["销量"], 4) if metrics["销量"] and metrics["销售额"] is not None else None
     concentration_map = {item.get("metric"): item for item in summary.get("concentration", [])}
-    sales_concentration = concentration_map.get("销量", {})
+    sales_concentration = concentration_map.get(revenue_metric or unit_metric, {})
     metrics["CR3"] = sales_concentration.get("CR3") / 100 if sales_concentration.get("CR3") is not None else None
     metrics["HHI"] = sales_concentration.get("HHI")
     status = args.status
+    snapshot = {
+        "evidence_run_id": summary.get("run_id"), "metrics": metrics,
+        "metric_sources": {"销量": unit_metric, "销售额": revenue_metric},
+        "limitations": summary.get("limitations", []),
+        "source_sha256": summary.get("source", {}).get("sha256"),
+    }
+    report_document = args.report_url.strip()
     plan = {
-        "schema_version": "1.0", "generated_at": now(), "source_summary": str(summary_path), "source_run_id": summary.get("run_id"),
-        "publication_gate": {"status": status, "requires_readback": True, "raw_rows_in_base": False},
-        "T1": {"key": category_id, "fields": {"类目唯一ID": category_id, "类目名称": args.category_name, "类目状态": "启用"}},
+        "schema_version": "3.0", "generated_at": now(), "source_summary": str(summary_path), "source_run_id": summary.get("run_id"),
+        "publication_gate": {"status": status, "requires_readback": True, "raw_rows_in_base": False, "single_xlsx_attachment": True},
+        "T1": {"key": category_id, "fields": {"类目ID": category_id, "类目名称": args.category_name, "状态": "启用"}},
         "T2": {"key": f"{category_id}::{group}::{batch_no}", "fields": {
-            "批次唯一ID": f"{category_id}::{group}::{batch_no}", "研发组别": group, "批次编号": batch_no, "分析年份": args.year,
-            "分析期间类型": args.period_type, "分析期间": args.period, "分析目的": args.purpose, "分析状态": status,
-            "明细数据链接": args.detail_url, "明细文件指纹": summary.get("source", {}).get("sha256"), "明细行数": summary.get("row_count"),
-            "指标定义版本": "market-data-foundry/1.0", "汇总指标快照": json.dumps(metrics, ensure_ascii=False), **metrics,
+            "分析批次ID": f"{category_id}::{group}::{batch_no}", "研发组": group, "归属年度": args.year,
+            "分析周期": args.period, "分析目的": args.purpose, "状态": status,
+            "在线工作簿": online_workbook, "报告文档": report_document, "指标快照": json.dumps(snapshot, ensure_ascii=False),
         }},
-        "T3": {"key": f"{category_id}::{group}::{args.year}", "refresh_only_if": "T2 分析状态=有效", "fields": {
-            "年度汇总唯一ID": f"{category_id}::{group}::{args.year}", "研发组别": group, "分析年份": args.year,
-            "有效批次编号": batch_no, "明细数据链接": args.detail_url, **metrics,
-            "刷新时间": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "刷新依据": f"latest-valid:{summary.get('run_id')}",
-        }},
-        "write_sequence": ["read T1 fields", "upsert T1 and read back", "resolve T1 record_id", "upsert T2 with T1 link and read back", "if valid resolve T2 record_id, refresh T3 and read back"],
+        "attachments": {"T2.产出文件": [str(workbook_file)]},
+        "view": {"name": "类目分析频次", "table": "T2 类目分析批次表", "group_by": ["关联类目", "研发组"], "sort_by": [{"field": "更新时间", "desc": True}]},
+        "write_sequence": ["read T1/T2 fields", "upsert T1 and read back", "resolve T1 record_id", "upsert T2 with T1 link", "upload exactly one workbook through +record-upload-attachment", "read back T2 attachment", "create or refresh 类目分析频次 view"],
     }
     output = Path(args.output)
     write_json(output, plan)
@@ -377,6 +460,7 @@ def main() -> int:
     ask_parser = command.add_parser("ask", help="/ask: evidence-bound question answering")
     ask_parser.add_argument("summary")
     ask_parser.add_argument("--question", required=True)
+    ask_parser.add_argument("--pivot", default="", help="select a pivot by 1-based index or dimension name when the evidence pack contains multiple pivots")
     ask_parser.set_defaults(handler=ask)
     schema_parser = command.add_parser("feishu-schema", help="/feishu: emit the Base deployment schema")
     schema_parser.add_argument("--output")
@@ -392,7 +476,9 @@ def main() -> int:
     feishu_parser.add_argument("--period-type", choices=("年度", "季度", "月度", "自定义"), default="年度")
     feishu_parser.add_argument("--period", default="")
     feishu_parser.add_argument("--purpose", default="市场类目分析")
-    feishu_parser.add_argument("--detail-url", required=True)
+    feishu_parser.add_argument("--workbook-file", required=True, help="the sole T2 attachment: a complete .xlsx/.xlsm market-analysis workbook")
+    feishu_parser.add_argument("--online-workbook-url", required=True, help="editable Feishu Sheets URL for the same analysis workbook")
+    feishu_parser.add_argument("--report-url", default="", help="Feishu report document URL")
     feishu_parser.add_argument("--status", choices=("草稿", "处理中", "待复核", "有效", "归档", "失败"), default="待复核")
     feishu_parser.add_argument("--output", required=True)
     feishu_parser.set_defaults(handler=feishu)

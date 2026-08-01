@@ -49,6 +49,6 @@
 | Data Steward | 数据源读取、字段映射、键选择、合并和血缘 | `/merge` |
 | Market Analyst | 旺季/同比口径、类目透视、集中度与价格段 | `/pivot` |
 | Evidence QA | 证据包、受限取数问答、未知状态 | `/ask` |
-| Feishu Publisher | T1/T2/T3 台账、幂等键、链接与读回 | `/feishu` |
+| Feishu Publisher | T1/T2 台账、唯一 XLSX 附件、频次视图与读回 | `/feishu` |
 
 四者统一打包为 `$market-data-foundry`，共享同一不变量：分析最小单元是 `category_id + rd_group + batch_no`。
