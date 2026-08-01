@@ -2,11 +2,13 @@
 
 ## Measures
 
-The core measures are units (`销量`), revenue (`销售额`), style/product count, weighted average transaction price (`销售额 / 销量`), YoY (`(current - previous) / previous`), CR3/CR5/CR10, and HHI. Always name the supplied source column and period. A zero denominator yields `unknown`, not 100% growth.
+The core measures are units (`销量`), revenue (`销售额`), style/product count, per-style units (`销量 / 商品款数`), weighted average transaction price (`销售额 / 销量`), YoY (`(current - previous) / previous`), CR3/CR5/CR10, and HHI. Always name the supplied source column and period. A zero denominator yields `unknown`, not 100% growth.
+
+For `seasonal_full` input, every pivot must include both years of: 旺季月均销量、旺季月均销售额、全年总销量、全年总销售额; then compute the corresponding 旺季销量同比、旺季销售额同比、全年销量同比、全年销售额同比, and each period's 款均销量 and 加权均价. Pair YoY only within the same period family—never compare a seasonal value with a full-year value.
 
 ## Seasonality
 
-Use a named season with explicit months. Spring/summer defaults to 06–08; autumn/winter defaults to 11–12 plus next January. Do not compare partial years with full years unless the report labels that choice. Existing source columns already labelled with seasonal or annual calculations are treated as supplied snapshots, not recalculated evidence.
+Use a named season with explicit months supplied by the user. Do not default spring/summer or autumn/winter months from a label. Do not compare partial years with full years unless the report labels that choice. Existing source columns already labelled with seasonal or annual calculations are treated as supplied snapshots, not recalculated evidence.
 
 ## Dimensions
 

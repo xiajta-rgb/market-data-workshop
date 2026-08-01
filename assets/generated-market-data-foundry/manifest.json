@@ -1,0 +1,11 @@
+{
+  "schema_version": "generated-market-data-assets-1.0",
+  "collection": "market-data-foundry-presentation-assets",
+  "governance_rule": "仅标记为 current 的集合可被新交付引用；实际文件哈希由 asset_registry.py check 校验。",
+  "collections": [
+    {"id": "slides-v1", "path": "slides", "status": "archived", "purpose": "初版十页能力说明"},
+    {"id": "redesign-v2", "path": "redesign", "status": "current", "purpose": "当前十页能力说明视觉版本", "contact_sheet": "redesign/redesign-contact-sheet.jpg"},
+    {"id": "standalone-v1", "path": ".", "status": "reference", "purpose": "单页流程与治理示意图", "contact_sheet": "asset-contact-sheet.jpg"}
+  ],
+  "required_current_files": ["redesign/slide-01.png", "redesign/slide-10.png", "redesign/redesign-contact-sheet.jpg"]
+}

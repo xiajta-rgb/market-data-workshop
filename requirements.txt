@@ -1,2 +1,4 @@
 # Only needed when /merge or /pivot reads an .xlsx/.xlsm input.
 openpyxl>=3.1,<4
+# Required for the publishable local DOCX decision brief before Feishu import.
+python-docx>=1.1,<2

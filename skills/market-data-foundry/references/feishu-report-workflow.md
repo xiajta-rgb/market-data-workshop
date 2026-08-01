@@ -1,22 +1,19 @@
-# Feishu pivot report workflow
+# Feishu report delivery contract
 
-## Purpose
+Every valid batch has exactly three cloud assets: one Feishu Base (T1/T2), one T2 `产出文件` attachment, and one visually reviewed native Feishu Docx component brief. The attachment is the single XLSX/XLSM containing the source data and pivot analysis; the Docx is the reader-facing presentation layer. Do not create a standalone Feishu Sheet, Markdown evidence file, or additional pivot artifact.
 
-Deliver two connected artifacts for every valid batch:
+## T2 attachment
 
-1. A refreshable Lark Sheet containing the merged source table and real native pivot objects.
-2. A readable Docx report containing a styled pivot-display snapshot with retained values and a dynamic data bar, plus a link to the refreshable source workbook.
+1. Keep typed source data, merged data, and pivot analysis in separate tabs of one complete XLSX/XLSM; revenue, units and percentages remain numeric.
+2. Verify pivot totals and error states before attaching it. The attachment is the only workbook artifact for this batch.
+3. Keep the source, analysis and navigation layers visibly distinct: no default gridline-led sheet, raw `General` numeric display, unlabeled copy or unrelated decorative color.
 
-## Required sequence
+## Cloud component brief composition
 
-1. Build the merged source table with explicit key, coverage report, period, and field lineage.
-2. Write the typed numeric source range to a new Lark Sheet. Keep revenue, units, and share numeric; never write `$1,234` or `40%` as text.
-3. Create native `sheets +pivot-create` objects for brand, subcategory, and/or declared price bands. Place each on a new target sheet unless the source range is safely separated.
-4. Read `+pivot-list` and `+csv-get`. A pivot must report `error_state=None` and the readback must show expected totals before it can be published.
-5. Create a compact display snapshot from the verified pivot output, style the header, numeric formats, widths, and data rows, then add a `dataBar` conditional-format rule to its primary value column.
-6. Read the snapshot and `+cond-format-list` back. Embed that snapshot sheet in Docx with `<sheet sheet-id="..." token="..."></sheet>` and link the native pivot workbook for refresh/filter operations.
-7. Read the embedded Docx sheet again. It must contain values and the `dataBar` rule. If an embedded native pivot loses its source and becomes `#REF!`, do not publish it as a working pivot; embed the verified display snapshot and state its role clearly.
+Create the `MDF-CloudBrief-1.1` document directly in Feishu. Use the title, scope callout, four callout-based KPI cards, one decision-role visual, Top-N table, concentration component, an explicit interpretation boundary, and the Base link. Add a compact information-flow diagram only when it clarifies the path from the T2 attachment to decision.
 
-## Interpretation boundary
-
-The display snapshot is a reporting view, not a second analytical source. Use the native pivot workbook for changing filters and recomputation. Every report names the sample, period, coverage limit, and whether values represent a full market or supplied sample.
+- State that the source workbook and pivot analysis are attached in the matching T2 `产出文件` field; do not create a second online workbook link.
+- Do not paste a raw Excel worksheet, a full source table, CSV, JSON, or an unverified pivot object into Docx.
+- Every report states sample scope, period, coverage limit, the T2 attachment location, evidence run ID, and the difference between supplied sample and full market.
+- Create the native cloud Docx, inspect its rendered page and the Feishu presentation, then record reviewer, approval ID and notes in the artifact's `.visual-review.json`. A changed artifact hash requires a fresh review.
+- For category rankings, query T1 first and display only existing T1 records with exact `类目名称`, `类目层级`, and `市场容量（万元）`. If a requested separate `类目等级` field does not exist, disclose that and suggest adding it; never derive one.

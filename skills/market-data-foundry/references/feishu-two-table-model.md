@@ -1,29 +1,49 @@
-# Feishu Base: two-table category registry
+# Feishu two-table contract
 
-The fact grain is `category_id + rd_group + batch_no`. Keep stable category dimensions in T1 and authoritative analysis batches in T2. Do not recreate T3.
+`scripts/market_data.py::FEISHU_SCHEMA` is the executable schema source of truth. This document defines the publication semantics and migration guards; do not create a third fact table.
 
 ## T1 类目主表
 
-Primary key: `类目ID`.
-
-Keep: `类目名称`, `类目中文名`, `站点`, `类目层级`, `市场容量（万元）`, `类目链接`, `类目标签`, `状态`, `分析批次`, `创建时间`, `更新时间`.
+- `编号`: first/primary column and Base-generated auto number. It is not an external category code.
+- `外部类目ID`: the stable source or platform category identifier, used for matching and batch-key derivation.
+- Descriptive fields hold names, site, hierarchy, capacity, source URL, tags, lifecycle status, and system audit times.
+- T2 links use stable record IDs; never use the rendered number as a join key.
 
 ## T2 类目分析批次表
 
-Primary key: `分析批次ID`, exactly `{category_id}::{rd_group}::{batch_no}`.
+- `编号`: first/primary column and Base-generated auto number.
+- `关联类目` is a multi-value, bidirectional link to T1. Before publishing, identify distinct nonblank `小类目` values from the hash-verified source workbook, classify every value through an explicit category map, then write all resolved T1 record IDs to one T2 record. Never split one analysis batch into one T2 record per small category.
+- `研发组` + `批次号` are the writable batch identity inputs.
+- `分析批次ID`: a read-only formula built as `研发组::批次号`; it is the logical batch grain and idempotency key. Category links are deliberately excluded because the category scope can contain multiple records.
+- `完成时间`: editable datetime, defaulted by Base to record creation time for new entries.
+- `归属年度`: read-only formula extracted from `完成时间`; never accept a manual year in `/feishu`.
+- `分析周期类型` and nonblank `分析周期` are required, explicit storage metadata; they must match the evidence pack and report wording.
+- `研发组`: use `男休闲`、`女优先`、`男运动`、`女运动`、`登山组`. Retain `未分组` only while resolving historical records; do not select it for a new batch.
+- Retain one `产出文件` attachment (the complete XLSX/XLSM with source data and pivot analysis), one `报告文档` URL, and a bounded `指标快照`. Do not retain an `在线工作簿` URL, a native Markdown evidence file, raw CSV/JSON, or row-level source data in Base.
 
-Keep: `关联类目`, `研发组`, `归属年度`, `分析周期`, `分析目的`, `状态`, `负责人`, `产出文件`, `在线工作簿`, `报告文档`, `指标快照`, `创建时间`, `更新时间`.
+### Multi-subcategory classification map
 
-`产出文件` is the one-time XLSX/XLSM snapshot attachment. `在线工作簿` is the editable Feishu Sheets URL for the same analysis. Never attach CSV or JSON artifacts.
+`/feishu` reads every distinct, nonblank `小类目` from the hash-verified source workbook. When two or more values are found, it requires `--category-map`; no display label may be silently converted into an invented external ID.
 
-## 类目分析频次 view
+```json
+{
+  "categories": [
+    {
+      "source_name": "Men's Athletic Shorts",
+      "external_category_id": "AMZ-US-MENS-ATHLETIC-SHORTS"
+    }
+  ]
+}
+```
 
-Keep a grid view on T2 named `类目分析频次`, grouped by `关联类目` then `研发组`, sorted by `更新时间` descending. Its counters support activity navigation; it is not a fact table.
+The map is exact: every detected source value must appear once, and the map may not contain categories absent from this batch. A single-category batch may use the legacy `--category-id` and `--category-name` pair, but the generated plan still uses the same multi-value link protocol.
 
-## Safe publication sequence
+## Publication and migration sequence
 
-1. Verify `lark-cli auth status --json --verify`; use `--as user`.
-2. List the live T1/T2 fields and inspect select options.
-3. Upsert T1 by `类目ID`, then read it back.
-4. Upsert T2 by `分析批次ID`, upload one snapshot to `产出文件`, import that workbook to Feishu Sheets, and write its URL to `在线工作簿`.
-5. Create native Sheet pivots, then read back the attachment, online URL, pivot totals, and the frequency-view configuration.
+1. Read the live tables, fields, select options, views, and any affected records.
+2. Preserve an existing external category code in `外部类目ID` before converting an old manual first column to automatic numbering.
+3. Backfill `完成时间` from the immutable creation time for old records, then convert `归属年度` to its formula.
+4. Backfill `批次号` before converting any old manual batch ID to automatic numbering; create the formula batch key only after T1 has `外部类目ID`.
+5. Generate a hash-bound publication plan, read the live Base, and run `publication-preflight`. Stop on any schema drift, duplicate T1 external ID, or existing T2 batch; write only after the user approves the displayed `approval_hash`. Reuse only T1 categories already present by `外部类目ID`, resolve their record IDs, and write the eligible ID array to the multi-value `关联类目` link. Omit a source category absent from T1 and return a suggestion to add it; never create a category or derive `类目层级`/`市场容量（万元）` during batch publication. Read both forward and reverse links back and verify their counts before attaching the final workbook once and writing the single `报告文档` URL.
+6. Keep a grid view named `类目分析频次`, grouped by `关联类目` then `研发组`, sorted by `更新时间` descending.
+7. Read every generated field, the sole attachment and the one report-document reference back before declaring the batch complete.

@@ -1,0 +1,20 @@
+{
+  "schema_version": "market-data-foundry-knowledge-1.0",
+  "governance_rule": "每一项知识只指定一个权威来源；引用方不得复制字段、公式或发布门槛。",
+  "entries": [
+    {"id": "analysis-intake", "path": "analysis-planning.md", "authority": "workflow", "applies_to": ["analysis-plan", "analysis-approve", "merge", "pivot"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "generic-merge", "path": "merge-contract.md", "authority": "workflow", "applies_to": ["merge"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "generic-pivot", "path": "pivot-contract.md", "authority": "workflow", "applies_to": ["pivot"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "evidence-qa", "path": "ask-contract.md", "authority": "workflow", "applies_to": ["ask"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "base-schema", "path": "feishu-two-table-model.md", "authority": "executable_schema", "implementation": "scripts/market_data.py::FEISHU_SCHEMA", "applies_to": ["feishu", "publication-preflight"], "validated_by": ["scripts/validate_contract.py"]},
+    {"id": "base-delivery", "path": "feishu-report-workflow.md", "authority": "workflow", "applies_to": ["feishu", "publication-preflight"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "publication-gates", "path": "publication-gates.md", "authority": "policy", "applies_to": ["feishu", "publication-preflight"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "operating-invariants", "path": "operating-invariants.md", "authority": "policy", "applies_to": ["all"], "validated_by": ["scripts/validate_contract.py"]},
+    {"id": "roles", "path": "governance-roles.md", "authority": "policy", "applies_to": ["all"], "validated_by": ["scripts/validate_contract.py"]},
+    {"id": "metrics", "path": "market-metrics-glossary.md", "authority": "definition", "applies_to": ["pivot", "ask", "report"], "validated_by": ["scripts/validate_contract.py"]},
+    {"id": "product-layout", "path": "product-layout-analysis.md", "authority": "workflow", "applies_to": ["product-layout", "report"], "validated_by": ["scripts/test_regressions.py"]},
+    {"id": "visual-system", "path": "visual-design-system.md", "authority": "design_policy", "applies_to": ["workbook", "report", "feishu"], "validated_by": ["scripts/test_delivery_integration.py"]},
+    {"id": "cloud-components", "path": "cloud-delivery-components.md", "authority": "component_contract", "applies_to": ["report", "feishu"], "validated_by": ["scripts/validate_contract.py"]},
+    {"id": "user-practices", "path": "user-practice-learning.md", "authority": "policy", "applies_to": ["all"], "validated_by": ["scripts/test_regressions.py"]}
+  ]
+}

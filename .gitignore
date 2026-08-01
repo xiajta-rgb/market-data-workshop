@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 outputs/
 deployments/
+.lark-slides/
+diagrams/
 *.xlsx
 *.xls
 *.csv
