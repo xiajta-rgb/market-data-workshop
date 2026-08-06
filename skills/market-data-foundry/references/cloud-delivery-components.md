@@ -1,20 +1,25 @@
+<!-- 适用场景：创建或核对飞书报告、工作簿、Base 等云端交付组件时读取。 -->
+<!-- 前置条件：本地交付数据和目标云端资产已确定。 -->
+<!-- 阻断条件：组件缺失、链接不匹配、写入结果无法读回。 -->
+<!-- 输出物：云端资产映射、写入步骤和读回证据。 -->
 # MDF-CloudBrief-1.1
 
 ## Delivery architecture
 
-Each batch has exactly three cloud assets:
+Each complete batch has exactly four linked cloud assets:
 
 | Asset | Native object | Purpose | Prohibited use |
 |---|---|---|---|
 | 1 | One Feishu Base (T1/T2) | T1 category authority, T2 batch registry, links and bounded metrics | Raw row-level source storage |
 | 2 | One T2 `产出文件` attachment | The single XLSX/XLSM containing source data and pivot analysis | A second Sheet URL, a second pivot file, or a Markdown evidence file |
-| 3 | One native Feishu Docx | Human-facing decisions, component hierarchy, controlled visual comparison and review prompts | Raw data dump or unverifiable calculations |
+| 3 | One T2 `在线工作簿` | Editable merged detail, metric overview, and native refreshable pivots | A second online workbook, raw data copy outside the standard workbook, or a static pseudo-pivot |
+| 4 | One native Feishu Docx | Human-facing decisions, component hierarchy, controlled visual comparison and review prompts | Raw data dump or unverifiable calculations |
 
-The component brief links to the live Base. Its source workbook is the one attachment on the matching T2 record; do not create or link a native Markdown evidence file.
+The component brief links once to the standard online workbook and once to the live Base. Its source snapshot is the one attachment on the matching T2 record; do not create or link a native Markdown evidence file.
 
 ## Required component sequence
 
-1. **Title and provenance** — one document title, a one-line period/site/run descriptor, and one direct source-and-pivot analysis link. Never repeat the same link elsewhere in the brief.
+1. **Title and provenance** — one document title, a one-line period/site/run descriptor, and one direct standard online-workbook link. Never repeat that workbook link elsewhere in the brief.
 2. **Decision signal** — exactly one blue callout stating the most material verified finding and its decision boundary.
 3. **KPI card grid** — one 2×2 grid of four actual `<callout>` cards: coverage, main metric, concentration/variance, and scope. Each card has one label, one primary value, and one short scope line; no prose paragraphs.
 4. **Decision-role visual** — one SVG/whiteboard comparison, timeline, or flow only when it reveals a relationship that the adjacent table cannot show. Charts require a title, unit, visible labels, a source note, and no decorative gradients.

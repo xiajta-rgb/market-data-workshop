@@ -1,7 +1,17 @@
 {
   "schema_version": "market-data-foundry-knowledge-1.0",
   "governance_rule": "每一项知识只指定一个权威来源；引用方不得复制字段、公式或发布门槛。",
+  "loading_contract": {
+    "applicability": "仅在任务命中 applies_to 或路由参考明确要求时加载",
+    "preconditions": "先完成统一模式判断、数据源识别和 delivery-data.json 初始化",
+    "blockers": "前置条件不满足、证据不足或权威文件定义的硬门禁失败时停止",
+    "outputs": "输出对应契约、校验结果或可回溯执行步骤，不在入口文件复制详细规则"
+  },
   "entries": [
+    {"id": "route-apparel", "path": "route-apparel.md", "authority": "router", "applies_to": ["apparel", "material", "product-layout"], "validated_by": ["scripts/validate_governance.py"]},
+    {"id": "route-feishu-publication", "path": "route-feishu-publication.md", "authority": "router", "applies_to": ["feishu", "publication", "workbook", "report"], "validated_by": ["scripts/validate_governance.py"]},
+    {"id": "route-visual-delivery", "path": "route-visual-delivery.md", "authority": "router", "applies_to": ["workbook", "report", "images"], "validated_by": ["scripts/validate_governance.py"]},
+    {"id": "route-decision-training", "path": "route-decision-training.md", "authority": "router", "applies_to": ["decision-review", "insight-quality", "lessons"], "validated_by": ["scripts/validate_governance.py"]},
     {"id": "analysis-intake", "path": "analysis-planning.md", "authority": "workflow", "applies_to": ["analysis-plan", "analysis-approve", "merge", "pivot"], "validated_by": ["scripts/test_regressions.py"]},
     {"id": "generic-merge", "path": "merge-contract.md", "authority": "workflow", "applies_to": ["merge"], "validated_by": ["scripts/test_regressions.py"]},
     {"id": "generic-pivot", "path": "pivot-contract.md", "authority": "workflow", "applies_to": ["pivot"], "validated_by": ["scripts/test_regressions.py"]},

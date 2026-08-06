@@ -200,6 +200,11 @@ def period_confirmation_proposal(signals: list[dict[str, Any]]) -> dict[str, Any
 def validate_period_confirmation(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("必须确认销量/销售额统计区间：period_confirmation")
+    if value.get("mode") == "rolling_30_days":
+        label = str(value.get("label") or "").strip()
+        if label != "近30天":
+            raise ValueError("近30天口径必须使用 label=近30天")
+        return {"mode": "rolling_30_days", "label": "近30天", "basis": str(value.get("basis") or "用户确认的近30天竞品快照").strip()}
     full, seasonal = value.get("include_full_year"), value.get("include_seasonal")
     if not isinstance(full, bool) or not isinstance(seasonal, bool) or not (full or seasonal):
         raise ValueError("period_confirmation 必须选择全年、旺季，或两者均选")
@@ -224,7 +229,28 @@ def analysis_plan(args: argparse.Namespace) -> int:
         rows, headers = read_rows(path, sheet_name)
         if not rows:
             raise ValueError(f"源表为空：{path}")
-        sources.append({**source_descriptor(path, rows, headers, sheet_name), "key_present": key in headers, "metric_headers": metric_headers(headers, rows)})
+        source_metrics = metric_headers(headers, rows)
+        # A narrative cover or conclusion sheet can be a non-empty worksheet, but it is
+        # never a valid analysis input.  Do not emit an approval-looking plan for it.
+        # Requiring both the declared join key and at least one measurable field makes
+        # workbook selection errors visible before any approval, pivot, or Base write.
+        # For structured CSV/JSON inputs, a caller can intentionally choose a
+        # different business key later in the workflow.  The unsafe ambiguity is
+        # specific to a workbook with no explicitly selected worksheet: its active
+        # sheet may be a cover page rather than the table the user supplied.
+        unsafe_implicit_workbook = path.suffix.lower() in {".xlsx", ".xlsm"} and not sheet_name
+        if unsafe_implicit_workbook and (key not in headers or not source_metrics):
+            location = f"{path}::{sheet_name}" if sheet_name else str(path)
+            missing = []
+            if key not in headers:
+                missing.append(f"连接键 {key}")
+            if not source_metrics:
+                missing.append("可计算指标字段")
+            raise ValueError(
+                f"工作表不是可分析明细源：{location}；缺少{'、'.join(missing)}。"
+                "请显式选择包含真实字段行的工作表后重试。"
+            )
+        sources.append({**source_descriptor(path, rows, headers, sheet_name), "key_present": True, "metric_headers": source_metrics})
         season_signals.append(season_signal(headers, rows))
     if len(sources) == 2 and not all(source["key_present"] for source in sources):
         raise ValueError(f"两表规划要求两张源表都包含明确连接键 `{key}`")
@@ -299,6 +325,7 @@ def merge(args: argparse.Namespace) -> int:
     for raw_path in args.inputs:
         path, sheet_name = split_workbook_selector(raw_path)
         rows, headers = read_rows(path, sheet_name)
+        rows = [row for row in rows if any(str(value or "").strip() for value in row.values())]
         sources.append((path, rows, headers))
     if len(sources) < 2:
         raise ValueError("/merge 至少需要两个输入表")
@@ -488,7 +515,7 @@ FEISHU_SCHEMA = {
             ("分析周期类型", "select", {"multiple": False, "options": [{"name": name} for name in PERIOD_TYPES], "description": "分析时间口径；必须与证据包和报告一致。"}),
             ("分析周期", "text", {"description": "例如 2025 全年、2025 旺季(11-12-01) 或 近30天截至 2026-08-01。"}), ("分析目的", "text", {}),
             ("状态", "select", {"multiple": False, "options": [{"name": "草稿"}, {"name": "处理中"}, {"name": "待复核"}, {"name": "有效"}, {"name": "归档"}, {"name": "失败"}]}), ("负责人", "user", {"multiple": True}),
-            ("产出文件", "attachment", {"description": "唯一附件：完整市场分析 XLSX/XLSM，含源数据、合并明细、透视分析与数据洞察；每批次仅保留一份。"}), ("报告文档", "text", {"style": {"type": "url"}, "description": "唯一飞书云文档的链接；用于组件化决策简报。"}), ("指标快照", "text", {}),
+            ("产出文件", "attachment", {"description": "唯一附件：完整市场分析 XLSX/XLSM，含源数据、合并明细、透视分析与数据洞察；每批次仅保留一份。"}), ("在线工作簿", "text", {"style": {"type": "url"}, "description": "唯一可编辑飞书工作簿链接，含合并明细、指标总览和原生透视。"}), ("报告文档", "text", {"style": {"type": "url"}, "description": "唯一飞书云文档的链接；用于组件化决策简报。"}), ("指标快照", "text", {}),
             ("创建时间", "created_at", {}), ("更新时间", "updated_at", {}),
         )},
     ],
@@ -689,6 +716,9 @@ def feishu(args: argparse.Namespace) -> int:
     report_document = require_https_url(args.report_url, "--report-url")
     if "/docx/" not in report_document and "/wiki/" not in report_document:
         raise ValueError("--report-url 必须是飞书云文档（/docx/ 或 /wiki/）链接")
+    online_workbook = require_https_url(args.online_workbook_url, "--online-workbook-url")
+    if "/sheets/" not in online_workbook:
+        raise ValueError("--online-workbook-url 必须是飞书电子表格（/sheets/）链接")
     workbook_review = reviewed_artifact_state(Path(args.visual_review_file), "delivery_workbook") if args.visual_review_file else {"approved": False, "reason": "未提供最终工作簿的视觉复核清单"}
     report_review = reviewed_artifact_state(Path(args.report_visual_review_file), "report_document") if args.report_visual_review_file else {"approved": False, "reason": "未提供报告文档的视觉复核清单"}
     if status == "待复核" and not workbook_review["approved"]:
@@ -739,12 +769,15 @@ def feishu(args: argparse.Namespace) -> int:
         "T2": {"key": f"{group}::{batch_no}", "candidate_category_link_count": len(categories), "candidate_category_link_keys": [category["external_category_id"] for category in categories], "fields": {
             "研发组": group, "批次号": batch_no,
             "分析周期类型": args.period_type, "分析周期": period, "分析目的": args.purpose, "状态": status,
-            "报告文档": report_document, "指标快照": json.dumps(snapshot, ensure_ascii=False),
+            "在线工作簿": online_workbook, "报告文档": report_document, "指标快照": json.dumps(snapshot, ensure_ascii=False),
+        }, "url_fields": {
+            "在线工作簿": {"link": online_workbook, "text": ""},
+            "报告文档": {"link": report_document, "text": ""},
         }},
-        "artifacts": {"summary_sha256": sha256(summary_path), "workbook_sha256": sha256(workbook_file), "workbook_path": str(workbook_file), "workbook_visual_review": args.visual_review_file, "report_visual_review": args.report_visual_review_file},
+        "artifacts": {"summary_sha256": sha256(summary_path), "workbook_sha256": sha256(workbook_file), "workbook_path": str(workbook_file), "online_workbook_url": online_workbook, "workbook_visual_review": args.visual_review_file, "report_visual_review": args.report_visual_review_file},
         "attachments": {"T2.产出文件": [str(workbook_file)]},
         "view": {"name": "类目分析频次", "table": "T2 类目分析批次表", "group_by": ["关联类目", "研发组"], "sort_by": [{"field": "更新时间", "desc": True}]},
-        "write_sequence": ["run automated visual checks, inspect rendered artifacts, and record human visual approval", "read T1/T2 fields", "identify every distinct source 小类目 and map it to a stable external category ID", "reuse only existing T1 records; omit absent categories and return an add-to-T1 reminder", "resolve eligible T1 record_id values", "upsert one T2 batch with the eligible T1 record-id array in 关联类目 and writable fields only", "read back the forward and reverse links; counts must equal the eligible category count", "verify 编号 / 归属年度 / 分析批次ID formulas by readback", "upload exactly one workbook through +record-upload-attachment", "read back T2 attachment and 报告文档", "create or refresh 类目分析频次 view"],
+        "write_sequence": ["run automated visual checks, inspect rendered artifacts, and record human visual approval", "read T1/T2 fields", "identify every distinct source 小类目 and map it to a stable external category ID", "reuse only existing T1 records; omit absent categories and return an add-to-T1 reminder", "resolve eligible T1 record_id values", "upsert one T2 batch with the eligible T1 record-id array in 关联类目 and writable fields only", "read back the forward and reverse links; counts must equal the eligible category count", "verify 编号 / 归属年度 / 分析批次ID formulas by readback", "create and read back exactly one online workbook with merged detail, overview, and native pivots", "upload exactly one workbook through +record-upload-attachment", "write 在线工作簿 and 报告文档 through the raw record PUT using T2.url_fields; do not use Base shortcut URL writes", "read raw record GET and verify both link/text objects, then list all T2 records to confirm target record mapping", "create or refresh 类目分析频次 view"],
     }
     if completed_at:
         plan["T2"]["fields"]["完成时间"] = completed_at
@@ -912,6 +945,7 @@ def main() -> int:
     feishu_parser.add_argument("--purpose", default="市场类目分析")
     feishu_parser.add_argument("--base-url", required=True, help="target Feishu Base URL; resolve and inspect it before any write")
     feishu_parser.add_argument("--workbook-file", required=True, help="the sole T2 attachment: a complete .xlsx/.xlsm market-analysis workbook")
+    feishu_parser.add_argument("--online-workbook-url", required=True, help="the sole editable Feishu Sheets workbook URL with merged detail and native pivots")
     feishu_parser.add_argument("--report-url", required=True, help="the sole Feishu Docx/Wiki decision-brief URL for this batch")
     feishu_parser.add_argument("--visual-review-file", default="", help="approved final-workbook .visual-review.json; required for 待复核")
     feishu_parser.add_argument("--report-visual-review-file", default="", help="approved report-document .visual-review.json; required for 待复核")

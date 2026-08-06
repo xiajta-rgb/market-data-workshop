@@ -6,6 +6,8 @@ definitions, alter evidence values, or make business conclusions.
 from __future__ import annotations
 
 import json
+import re
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -27,12 +29,32 @@ BODY_FONT = "Aptos"
 EAST_ASIA_FONT = "Microsoft YaHei"
 
 
+def style_report_xml(xml: str) -> str:
+    """Apply the shared report-table treatment to Feishu-compatible XML.
+
+    The full-delivery renderer emits XML directly for cloud insertion, while
+    the local DOCX renderer uses the same palette through python-docx. Keeping
+    this small transform here prevents the XML path from silently producing
+    unstyled tables.
+    """
+    def header(match: re.Match[str]) -> str:
+        attrs = match.group(1) or ""
+        if "background-color=" not in attrs:
+            attrs += ' background-color="navy"'
+        if "text-color=" not in attrs:
+            attrs += ' text-color="white"'
+        return f"<th{attrs}>"
+    return re.sub(r"<th(\s[^>]*)?>", header, xml)
+
+
 def _text_width(value: Any) -> int:
     return sum(2 if ord(char) > 127 else 1 for char in str(value or ""))
 
 
 def _header_kind(header: str) -> str:
     value = str(header or "").casefold()
+    if any(token in value for token in ("价格段", "price band")):
+        return "text"
     if any(token in value for token in ("同比", "yoy", "占比", "share", "%", "cr3", "cr5", "cr10")):
         return "percent"
     if any(token in value for token in ("销售额", "销售金额", "revenue", "gmv", "价格", "成交价", "price")):
@@ -83,6 +105,7 @@ def _typed_value(header: str, value: Any) -> Any:
 
 def _style_data_sheet(sheet: Any, headers: list[str], rows: list[dict[str, Any]], *, analysis: bool) -> None:
     from openpyxl.formatting.rule import DataBarRule
+    from openpyxl.worksheet.table import Table, TableStyleInfo
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
 
@@ -137,6 +160,21 @@ def _style_data_sheet(sheet: Any, headers: list[str], rows: list[dict[str, Any]]
             )
     for row_index in range(2, max_row + 1):
         sheet.row_dimensions[row_index].height = 22
+    # A delivery analysis sheet must read as an analysis surface, not as a
+    # raw range.  The table style provides banded rows, filter affordances and
+    # a stable Excel table object while the explicit cell styles above keep
+    # the visual system deterministic after export/import.
+    if headers:
+        table_ref = f"A1:{get_column_letter(max_col)}{max(max_row, 2)}"
+        table = Table(displayName=f"MDF_{zlib.crc32(sheet.title.encode('utf-8')) % 1000000:06d}", ref=table_ref)
+        table.tableStyleInfo = TableStyleInfo(
+            name="TableStyleMedium2" if analysis else "TableStyleMedium4",
+            showFirstColumn=False,
+            showLastColumn=False,
+            showRowStripes=True,
+            showColumnStripes=False,
+        )
+        sheet.add_table(table)
 
 
 def _add_overview(book: Any, sheets: list[tuple[str, list[dict[str, Any]], list[str]]]) -> None:
@@ -268,6 +306,8 @@ def audit_workbook(book: Any, *, delivery: bool) -> dict[str, Any]:
                 numeric_format_ok = numeric_format_ok and all(cell.number_format != "General" for cell in cells if _is_number(cell.value))
         check(f"{sheet.title}:typed_numbers", numeric_type_ok, "语义数值字段必须保留为可计算数值")
         check(f"{sheet.title}:number_formats", numeric_format_ok, "数值字段不能依赖 General 格式")
+        if sheet.max_column:
+            check(f"{sheet.title}:table_style", bool(sheet.tables), "分析页必须使用带斑马纹和筛选器的表格样式")
     failed = [item for item in checks if not item["passed"]]
     return {"style_system": WORKBOOK_STYLE_VERSION, "automatic_status": "passed" if not failed else "failed", "checks": checks, "failures": failed}
 

@@ -1,3 +1,7 @@
+<!-- 适用场景：记录用户确认、可复用且能改善运行结果的业务操作实践时读取。 -->
+<!-- 前置条件：实践已有具体证据，并已获得用户明确确认或进入待确认状态。 -->
+<!-- 阻断条件：把偏好、未经验证结论或候选经验直接当作全局规则。 -->
+<!-- 输出物：candidate/adopted/retired 实践记录和路由上下文。 -->
 # User-practice learning
 
 Use this lightweight mechanism to retain a user-confirmed operation that made a run materially better. It is an operational memory overlay, not model training and not permission for the Skill to rewrite data or policy by itself.

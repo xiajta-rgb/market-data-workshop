@@ -1,3 +1,7 @@
+<!-- 适用场景：执行亚马逊市场源表标准化、合并、期间计算和透视时读取。 -->
+<!-- 前置条件：已确认源表、键、字段映射和统计期间。 -->
+<!-- 阻断条件：重复键、隐式合并、期间口径不明或结果无法回溯。 -->
+<!-- 输出物：标准化市场数据、透视结果和计算口径。 -->
 # Amazon market merge and pivot contract
 
 ## Field-led period selection (highest priority)
@@ -31,6 +35,6 @@ The alias library normalizes common Chinese and English labels. Every remaining 
 
 Run `pivot --rows auto` only if a user-maintained attribute exists. It automatically selects semantic product attributes (such as material/design/fit/style), but never identifiers, links, seller/advertising/fulfilment fields or operational metadata. Those retained fields need an explicit `--rows` decision. Auto mode produces one pivot per eligible attribute and sums the complete `seasonal_full` field family when present; never silently reduce it to current-month metrics. For a fixed professional view, pass one to three dimensions with `--rows`; use the derived `价格段` dimension only with a declared `--price-band min,max,step`. Each historical pivot includes 商品款数、旺季/全年销量和销售额、对应四项同比、旺季/全年款均销量和加权均价, plus CR3/CR5/CR10/HHI evidence and source hash. Display English abbreviations with Chinese meaning, e.g. `Material（面料）`, `Design（设计点）`, `BSR（类目排名）`, `GMV（销售额）`.
 
-Build one XLSX/XLSM snapshot with `workbook`; it contains the source data and pivot analysis, and is attached once to T2 `产出文件`. Do not import it to Feishu Sheets or create a separate online-workbook URL. CSV and JSON remain local processing evidence, not batch assets.
+Build one XLSX/XLSM snapshot with `workbook`; it contains the source data and pivot analysis, and is attached once to T2 `产出文件`. Build exactly one editable Feishu online workbook from the same validated merged detail, including a metric overview and native pivots for the agreed business dimensions; save its link in T2 `在线工作簿`. CSV and JSON remain local processing evidence, not batch assets.
 
 The final workbook uses `MDF-Workbook-1.0`: a `总览` navigation sheet, separate source and analysis tabs, typed number formats, frozen field rows, filters, bounded columns, semantic data bars, and a hidden `_视觉规范` reference. It writes an adjacent `.visual-review.json`; visual auto-checks, rendered inspection, and named human approval are required before a `待复核` Feishu plan. See `visual-design-system.md` for the non-negotiable visual rules.

@@ -40,7 +40,7 @@ assert batch_fields["分析周期类型"]["type"] == "select"
 assert set(MODULE.PUBLICATION_STATUSES) == {"草稿", "处理中", "待复核"}
 assert "源文件" not in {field["name"] for field in tables["T2 类目分析批次表"]["fields"]}
 assert "产出文件" in {field["name"] for field in tables["T2 类目分析批次表"]["fields"]}
-assert "在线工作簿" not in {field["name"] for field in tables["T2 类目分析批次表"]["fields"]}
+assert "在线工作簿" in {field["name"] for field in tables["T2 类目分析批次表"]["fields"]}
 assert "报告文档" in {field["name"] for field in tables["T2 类目分析批次表"]["fields"]}
 assert PROFILE.CORE_FIELDS == [
     "ASIN", "详细参数", "品牌", "商品标题", "商品详情页链接", "商品主图", "风格场景", "父ASIN",

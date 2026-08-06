@@ -1,64 +1,61 @@
 ---
 name: market-data-foundry
-description: "Run governed Amazon market-category analysis from supplied Excel/CSV data: explicit-key merge, current or declared historical-period calculations, 1-3 dimensional pivots, evidence-bound Q&A, and three-asset Feishu delivery (Base, one source-and-pivot workbook attachment, one componentized Docx). Use for /merge, /pivot, /ask, /feishu, ASIN joins, seasonal/full-year category analysis, batch registry, cloud decision-brief delivery, or retaining an approved operating practice for future matching workflows."
+description: "从 Excel/CSV 和产品表现数据执行受治理的亚马逊市场类目分析、跨类目研究、工作簿/报告/Base 全链路交付与证据约束问答。用户说‘跑全链路’‘跑全流程’‘全套分析’‘录入到多维表’‘跑工作流’或要求市场数据分析、竞品透视、产品布局、飞书交付时使用。"
 ---
 
 # Market Data Foundry
 
-## Route once, then load only the needed contract
+本 Skill 是统一入口。先判断路由，再按需读取对应参考文件；不要一次性读取全部 `references/` 或 `scripts/`。
 
-| Intent | Command module | Read before running |
+## 1. 路由
+
+| 用户任务/数据特征 | 必读路由参考 | 典型执行入口 |
 |---|---|---|
-| Source-table business review and pivot proposal | `scripts/market_data.py analysis-plan`, then `analysis-approve` | `references/analysis-planning.md` |
-| General keyed table merge | `scripts/market_data.py merge` | `references/merge-contract.md` |
-| Amazon category merge and period derivation | `scripts/market_profile.py merge` | `references/market-workflow-contract.md` |
-| General evidence pivot | `scripts/market_data.py pivot` | `references/pivot-contract.md` |
-| Amazon attribute pivot or workbook | `scripts/market_profile.py pivot|workbook` | `references/market-workflow-contract.md`, `references/visual-design-system.md`, then `references/market-metrics-glossary.md` for report wording |
-| Product layout: category, competitor launch timing, and declared success rate | `scripts/market_profile.py product-layout` | `references/product-layout-analysis.md` |
-| Cloud component decision brief | `lark-cli docs +create --as user` | `references/cloud-delivery-components.md`, `references/visual-design-system.md`, and the current source/pivot contract |
-| Record visual approval for a delivery artifact | `scripts/market_profile.py review-visual` | `references/visual-design-system.md` |
-| Capture, adopt, replace, or retire a user-confirmed operating practice | `scripts/business_practices.py capture|adopt|supersede|retire|context` | `references/user-practice-learning.md` |
-| Evidence-bound answer | `scripts/market_data.py ask` | `references/ask-contract.md` |
-| Feishu publication plan or live publication | `scripts/market_data.py feishu`, then `publication-preflight` | `references/operating-invariants.md`, `references/governance-roles.md`, `references/feishu-two-table-model.md`, `references/feishu-report-workflow.md`, and `references/publication-gates.md` |
+| 单一亚马逊类目市场分析、竞品透视、我司产品布局 | `references/analysis-modes-and-orchestrator.md`、`references/analysis-planning.md` | `scripts/run_delivery.py`、`scripts/market_profile.py` |
+| 服装类目、面料、版型、场景、产品属性或历史款承接 | `references/route-apparel.md` | `scripts/audit_apparel_dimensions.py` |
+| Base、T1/T2、在线工作簿、报告文档、URL 字段或发布读回 | `references/route-feishu-publication.md` | `scripts/validate_full_delivery.py`、`scripts/market_data.py feishu` |
+| XLSX/DOCX/在线工作簿视觉规范、图片嵌入、静态审计 | `references/route-visual-delivery.md` | `scripts/market_visuals.py` 及对应审计脚本 |
+| 洞察质量、企划取舍、判断规则、候选经验沉淀 | `references/route-decision-training.md` | `scripts/audit_decision_quality.py` |
+| 商品由视觉/功能/材质/场景定义，跨多个亚马逊类目 | `references/nonstandard-cross-category-module.md` | `scripts/profile_cross_category.py` |
+| 来源合并、字段、指标、问答或产品布局的专项问题 | 只读取对应 `references/*-contract.md` 或专项参考 | `scripts/market_data.py`、`scripts/market_profile.py` |
 
-Use `workbook.xlsx::Sheet Name` whenever a workbook has more than one relevant sheet. Never infer a join from row order. Before choosing a period, profile the supplied year-bearing sales/revenue fields: complete annual fields stay annual; observed month sets stay seasonal; only matching year/month sets receive YoY.
+完整交付默认使用 `standard_category`；非标品或跨类目对象使用 `nonstandard_cross_category`。所有路由共享同一个 `run_id`、`delivery-data.json`、证据边界和发布读回。
 
-## Reuse approved user practices
+## 2. 启动顺序
 
-`analysis-plan` automatically records active `analysis-planning` practices in its user-confirmation payload. For other routes, read `business_practices.py context` for the matching area: use `market-profile` for Amazon merge/pivot/workbook/report, `feishu-publication` for Base delivery, or the specific generic route (`merge`, `pivot`, `ask`, `report`). Apply only `adopted` practices and only when they do not conflict with the current user instruction or a hard evidence/publishing contract.
+1. 识别数据源、类目/对象、期间、分析模式和交付目标；只有实质信息无法确定时才提问。
+2. 运行统一编排器，生成来源清单、哈希、字段映射、期间、模式和 `delivery-data.json`。
+3. 只读取当前路由参考及其明确列出的专项契约；执行器只能补充统一数据包，不得另起事实源。
+4. 依次完成证据、分析、产物、发布和读回；发布前执行对应路由的阻断校验。
+5. 报告、工作簿、附件和 Base 快照必须引用同一个 `run_id`，并报告可验证的读回结果。
 
-When the user explicitly identifies an operation as reusable, capture it with evidence. Adopt it only after the user confirms it should become a default. Candidate records are not workflow changes. Read `references/user-practice-learning.md` when capturing, adopting, or resolving a conflict with a prior practice.
+标准启动：
 
-## Boundaries
+```powershell
+python -X utf8 scripts/run_delivery.py --mode standard_category --inputs <source...> --output-dir <dir>
+python -X utf8 scripts/validate_delivery_data_v2.py --data <dir>/delivery-data.json
+```
 
-- `market_data.py` is the generic command facade for evidence operations, source-subcategory identification/classification, and the executable Base schema contract. It emits a publication plan; actual Feishu writes remain an explicit, serialized read–write–read workflow.
-- `market_profile.py` owns Amazon-specific field normalization, period calculations, semantic attribute selection, pivot snapshots, and the evidence-bound report.
-- `market_profile.py product-layout` owns the internal-product layout evidence pack. It merges only exact values of the declared product-name field, uses only categories present in the supplied source, and retains each product image in the product-table image field for cloud Docx insertion.
-- Every batch has exactly three cloud assets: one Base (T1/T2), one T2 `产出文件` attachment containing the source and pivot analysis workbook, and one native Feishu Docx component brief. Do not generate a native Markdown evidence file, an additional Feishu Sheet URL, or a separate pivot document.
-- `foundry_core.py` owns only deterministic shared utilities. Do not place market policy, Base field definitions, or cloud calls there.
-- `approval_contract.py` owns the immutable user-confirmation/hash contract; `artifact_review.py` owns read-only delivery-gate validation. Both are dependency-neutral and may be imported by generic or profile routes.
-- Keep raw CSV and JSON outside Base. Base stores the category index, batch metadata, one final XLSX/XLSM attachment, one report-document link, and a bounded metric snapshot.
+## 3. 不可违反的 10 条总门禁
 
-## Completion gates
+1. **统一事实源**：所有产物必须来自同一 `run_id` 和 `delivery-data.json`；禁止各产物独立重算或绕过数据包发布。
+2. **来源可追溯**：保留来源、哈希、字段映射、剔除规则、期间口径和证据链；无法回查的内容不得写成事实。
+3. **显式键合并**：按明确键和工作表名合并；禁止按行号、标题猜测关联，重复 ASIN 或无法判定的关联必须阻断或标记。
+4. **期间诚实**：完整年度、观察月份、旺季和同比只在字段覆盖真实满足时计算；缺失不补零、不静默替换口径。
+5. **模式不混用**：标准类目与跨类目对象使用各自样本定义、边界和呈现；不得把总体跨类目样本命名为单一类目。
+6. **证据先于洞察**：每条洞察和企划取舍必须同时有数值事实、比较基线和可执行含义；不能用排名、方法描述或模型常识替代证据。
+7. **完整交付不缩水**：触发完整交付时，标准附件、在线工作簿、中文报告、Base 批次及读回均为必需项；不得擅自改成简版。
+8. **原生对象与视觉可读**：在线工作簿需要读回原生透视/图表对象；XLSX、DOCX、图片和表格必须通过共享视觉组件与对应审计。
+9. **发布前 fail-closed**：总校验、路由校验或读回发现 blocker 时停止发布；警告只能在明确非阻断且最终状态可验证时保留。
+10. **规则不自动晋升**：单批次只形成 `candidate_lessons`；只有至少两个独立批次复现并人工复核后，才可修改模板、脚本或硬门禁。
 
-1. Before any merge or pivot, inspect the one/two user source tables and produce an analysis plan. Show the inferred销量/销售额统计区间 and wait for the user to confirm it together with approved business-breakdown, cross-analysis, and level-1/level-2 composite pivots; bind that decision to unchanged source hashes with `analysis-approve`. Default summer to 06-08, winter to 11-12-01, and annual to the previous two complete calendar years; when season is unclear, require the user to provide months.
-2. Produce a manifest, source hashes, selected period/dimensions, and evidence summary before any report prose or publication plan.
-3. In Base, write only storage fields. `编号`, `归属年度`, and `分析批次ID` are generated fields and must be verified by readback, never written. A batch must link every detected source `小类目` to T1 in one multi-value, bidirectional `关联类目` write; never create one T2 record per subcategory.
-4. A publishable visual report is one native Feishu Docx created directly in the cloud with `MDF-CloudBrief-1.1`. Use true callout-based KPI cards, decision-ready tables, method/coverage notes, and a direct Base link; never copy raw source worksheets or create a Markdown evidence file.
-5. `workbook` and cloud component brief outputs emit a visual-review manifest. Run automated checks, inspect the rendered workbook/document and Feishu presentation, then record a named human approval. An artifact hash change invalidates that approval.
-6. Before any write, run the read-only publication preflight, show its exact `approval_hash` and write preview, and wait for user approval. A `待复核` Feishu publication plan requires approved workbook and report review manifests. For every completed batch, read back every T1/T2 forward and reverse link, the single attachment, report link, and `类目分析频次` view. Reuse only T1 categories that exist in the readback; omit any absent category and return a prompt to consider adding it to T1.
+## 4. 共享执行器与专项索引
 
-7. For product layout, require a user-confirmed period label and exact source metric. Do not call a current field “近一年” unless the source or the user confirms that interval. Only output success rate after the user declares the source success field, its successful values, and whether a merged style succeeds when any or all of its records succeed.
+- 编排与数据包：`scripts/run_delivery.py`、`assets/delivery-data-contract-v2.json`、`references/analysis-modes-and-orchestrator.md`。
+- 合并、透视、问答：`scripts/market_data.py`、`scripts/market_profile.py`、`references/merge-contract.md`、`references/pivot-contract.md`、`references/ask-contract.md`。
+- 指标与字段：`references/market-metrics-glossary.md`、`references/market-workflow-contract.md`、`references/price-brand-pivot-contract.md`、`references/ea-d01-最终字段口径.md`。
+- 完整交付：`references/full-delivery-contract.md`、`references/full-delivery-runbook.md`、`scripts/validate_full_delivery.py`。
+- 目标 Base：`assets/default-feishu-target.json`；发布前必须解析并核对 `base_token`、`table_id`、`view_id`。
+- 回归与 Skill 校验：`scripts/test_regressions.py`、`scripts/validate_contract.py`、`scripts/validate_governance.py`、`C:\Users\xmls\.codex\skills\.system\skill-creator\scripts\quick_validate.py`。
 
-## Resources
-
-- `references/source-module-coverage.md`: migration coverage when extending source behavior.
-- `references/market-metrics-glossary.md`: Chinese metric definitions and interpretation limits.
-- `references/product-layout-analysis.md`: category, launch-timing, success-rate, image-in-table, and golden-sample contract.
-- `references/analysis-planning.md`: one/two-source intake, business-analysis proposal, and confirmation contract.
-- `references/visual-design-system.md`: versioned workbook/document visual language and review gate.
-- `references/cloud-delivery-components.md`: `MDF-CloudBrief-1.0` cloud component contract, component caps, semantic colors, and required readback checks.
-- `references/publication-gates.md`: required user decisions, preflight, approval hash, and readback rules.
-- `references/user-practice-learning.md`: minimal candidate-to-adopted business-practice loop.
-- `references/knowledge-index.json`: authority, scope, and validation map for every operational reference.
-- `scripts/validate_contract.py`: fast structural validation; `scripts/test_delivery_integration.py`: rendered workbook/document validation; `scripts/validate_governance.py`: knowledge and asset registry validation.
+详细规则只在对应路由需要时读取；参考文件顶部的“适用场景 / 前置条件 / 阻断条件 / 输出物”决定是否加载和何时执行。

@@ -1,0 +1,829 @@
+(function() {
+    'use strict';
+
+    // 检查是否在亚马逊搜索页面（支持s?k=和s?rh=格式）
+    if (!window.location.href.includes('https://www.amazon.com/s?') || 
+        !(window.location.href.includes('k=') || window.location.href.includes('rh='))) {
+        alert('请在亚马逊搜索结果页面(https://www.amazon.com/s?k=... 或 https://www.amazon.com/s?rh=...)运行此工具');
+        return;
+    }
+
+    // 运行时变量 - 不使用localStorage
+    let isRunning = false;
+    let currentPage = 1;
+    let extractedData = [];
+    let pageLimit = 5;
+    let lastActiveTime = 0;
+    let ui = null;
+    let extractorWindow = null;
+    let extractionLoopId = null;
+    let actionTimeout = null;
+
+    // 时间参数（毫秒）
+    const HUMAN_DELAY = {
+        BETWEEN_ACTIONS: [1000, 2000],
+        BEFORE_EXTRACT: [500, 1000],
+        SCROLL_STEP: [100, 200],
+        CLICK_DELAY: [200, 500]
+    };
+
+    // 初始化 - 不使用localStorage
+    const init = () => {
+        extractedData = [];
+        currentPage = 1;
+        isRunning = false;
+        pageLimit = 5;
+    };
+
+    // 重置所有状态
+    const resetState = () => {
+        if (actionTimeout) clearTimeout(actionTimeout);
+        extractionLoopId = null;
+        
+        extractedData = [];
+        currentPage = 1;
+        isRunning = false;
+        pageLimit = 5;
+        
+        if (ui && ui.results && ui.pageLimitInput && ui.copyBtn && ui.keywordInput) {
+            ui.results.innerHTML = '等待提取...';
+            ui.pageLimitInput.value = 5;
+            ui.keywordInput.value = ''; // 重置关键词输入框
+            ui.copyBtn.disabled = true;
+        }
+    };
+
+    // 创建UI界面（新增：关键词输入框 + 图片链接列）
+    const createUI = () => {
+        try {
+            const existing = document.getElementById('title-link-extractor');
+            if (existing) {
+                existing.remove();
+            }
+
+            const container = document.createElement('div');
+            container.id = 'title-link-extractor';
+            container.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: #fff;
+                padding: 15px;
+                border-radius: 8px;
+                box-shadow: 0 2px 15px rgba(0,0,0,0.1);
+                z-index: 999999;
+                width: 1000px;
+                max-height: 80vh;
+                overflow-y: auto;
+                font-family: Arial, sans-serif;
+            `;
+
+            container.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                    <h3 style="margin: 0; color: #111; font-size: 16px;">亚马逊商品信息提取工具</h3>
+                    <button id="close-btn" style="background: transparent; border: none; color: #999; cursor: pointer; font-size: 18px;">×</button>
+                </div>
+                
+                <div style="margin-bottom: 10px;">
+                    <label style="display: block; margin-bottom: 5px; font-size: 13px; color: #666;">最大提取页数:</label>
+                    <input type="number" id="page-limit" value="${pageLimit}" min="1" max="50" 
+                           style="width: 60px; padding: 5px; border: 1px solid #ddd; border-radius: 4px;">
+                </div>
+                
+                <!-- 新增：标题过滤关键词输入框 -->
+                <div style="margin-bottom: 10px;">
+                    <label style="display: block; margin-bottom: 5px; font-size: 13px; color: #666;">过滤关键词（空格分隔，包含则舍去商品）:</label>
+                    <input type="text" id="filter-keywords" placeholder="例：fake free sample 无效" 
+                           style="width: 100%; padding: 5px; border: 1px solid #ddd; border-radius: 4px; font-size: 13px;">
+                </div>
+                
+                <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                    <button id="start-btn" style="flex: 1; padding: 8px; background: #007eb9; color: white; 
+                           border: none; border-radius: 4px; cursor: pointer; font-size: 14px;">开始提取</button>
+                    <button id="stop-btn" style="flex: 1; padding: 8px; background: #dc3545; color: white; 
+                           border: none; border-radius: 4px; cursor: pointer; font-size: 14px; display: none;">停止</button>
+                    <button id="reset-btn" style="flex: 1; padding: 8px; background: #6c757d; color: white; 
+                           border: none; border-radius: 4px; cursor: pointer; font-size: 14px;">重置</button>
+                    <button id="copy-btn" style="flex: 1; padding: 8px; background: #ff9900; color: white; 
+                           border: none; border-radius: 4px; cursor: pointer; font-size: 14px;" disabled>复制结果</button>
+                </div>
+                
+                <div id="status" style="font-size: 13px; color: #666; margin-bottom: 10px; padding: 8px; 
+                      background: #f5f5f5; border-radius: 4px;">准备就绪，请设置页数并点击开始</div>
+                
+                <div id="debug" style="font-size: 12px; color: #999; margin-bottom: 10px; padding: 5px; 
+                      background: #f9f9f9; border-radius: 4px; max-height: 60px; overflow-y: auto;">调试信息将显示在这里...</div>
+                
+                <div>
+                    <div style="font-size: 13px; font-weight: bold; margin-bottom: 5px; display: grid; grid-template-columns: 2fr 2fr 1fr 3fr;">
+                        <div>标题</div>
+                        <div>链接</div>
+                        <div>评论数</div>
+                        <div>图片链接</div>
+                    </div>
+                    <div id="results" style="max-height: 400px; overflow-y: auto; font-size: 13px; 
+                          line-height: 1.5; border: 1px solid #eee; padding: 10px; border-radius: 4px;">
+                        等待提取...
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(container);
+            extractorWindow = container;
+            
+            // 获取UI元素引用（新增：keywordInput）
+            const uiElements = {
+                startBtn: container.querySelector('#start-btn'),
+                stopBtn: container.querySelector('#stop-btn'),
+                resetBtn: container.querySelector('#reset-btn'),
+                copyBtn: container.querySelector('#copy-btn'),
+                closeBtn: container.querySelector('#close-btn'),
+                status: container.querySelector('#status'),
+                debug: container.querySelector('#debug'),
+                results: container.querySelector('#results'),
+                pageLimitInput: container.querySelector('#page-limit'),
+                keywordInput: container.querySelector('#filter-keywords') // 新增：关键词输入框引用
+            };
+            
+            if (Object.values(uiElements).some(el => !el)) {
+                throw new Error('创建UI失败，缺少必要元素');
+            }
+
+            return uiElements;
+        } catch (e) {
+            console.error('创建UI失败:', e);
+            alert(`工具加载失败: ${e.message}`);
+            return null;
+        }
+    };
+
+    // 生成随机延迟
+    const randomDelay = (min, max) => {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+    };
+
+    // 新增：格式化过滤关键词（去空、去重、转小写）
+    const getFormattedFilterKeywords = () => {
+        if (!ui || !ui.keywordInput) return [];
+        
+        // 1. 获取输入值，去除首尾空格
+        const keywordStr = ui.keywordInput.value.trim();
+        if (!keywordStr) return [];
+        
+        // 2. 按空格分割，过滤空字符串（处理多连续空格）
+        const keywords = keywordStr.split(/\s+/).filter(keyword => keyword.trim());
+        
+        // 3. 去重并转小写（大小写不敏感匹配）
+        const uniqueKeywords = [...new Set(keywords)].map(keyword => keyword.toLowerCase());
+        
+        updateDebug(`已加载过滤关键词：${uniqueKeywords.join(', ')}`);
+        return uniqueKeywords;
+    };
+
+    // 新增：判断标题是否包含任意过滤关键词（大小写不敏感）
+    const isTitleNeedFilter = (title) => {
+        const filterKeywords = getFormattedFilterKeywords();
+        if (filterKeywords.length === 0) return false;
+        
+        const titleLower = title.toLowerCase();
+        // 只要包含任意一个关键词，就返回true（需要过滤）
+        return filterKeywords.some(keyword => titleLower.includes(keyword));
+    };
+
+    // 模拟滚动
+    const simulateScrolling = () => {
+        return new Promise((resolve) => {
+            if (!isRunning) {
+                resolve();
+                return;
+            }
+            
+            updateDebug('模拟页面滚动...');
+            
+            window.scrollTo(0, 0);
+            let scrollPosition = 0;
+            const maxScroll = document.body.scrollHeight - window.innerHeight;
+            const scrollSteps = Math.floor(maxScroll / 500) + 1;
+            let step = 0;
+            let scrollInterval;
+
+            const scrollTimeout = setTimeout(() => {
+                clearInterval(scrollInterval);
+                updateDebug('滚动超时，强制结束滚动');
+                resolve();
+            }, 15000);
+
+            scrollInterval = setInterval(() => {
+                if (!isRunning) {
+                    clearInterval(scrollInterval);
+                    clearTimeout(scrollTimeout);
+                    resolve();
+                    return;
+                }
+                
+                const scrollAmount = randomDelay(300, 700);
+                scrollPosition += scrollAmount;
+                
+                if (scrollPosition >= maxScroll) {
+                    scrollPosition = maxScroll;
+                    window.scrollTo(0, scrollPosition);
+                    clearInterval(scrollInterval);
+                    clearTimeout(scrollTimeout);
+                    setTimeout(resolve, randomDelay(...HUMAN_DELAY.SCROLL_STEP));
+                    return;
+                }
+                
+                window.scrollTo(0, scrollPosition);
+                step++;
+                
+                if (step >= scrollSteps * 2) {
+                    clearInterval(scrollInterval);
+                    clearTimeout(scrollTimeout);
+                    setTimeout(resolve, randomDelay(...HUMAN_DELAY.SCROLL_STEP));
+                    return;
+                }
+            }, randomDelay(...HUMAN_DELAY.SCROLL_STEP));
+        });
+    };
+
+    // 提取当前页数据（修改：增加标题关键词过滤逻辑）
+    const extractCurrentPage = () => {
+        try {
+            const items = [];
+            const products = document.querySelectorAll('[data-asin][data-component-type="s-search-result"]');
+            let filteredCount = 0; // 新增：统计过滤掉的商品数量
+            
+            if (products.length === 0) {
+                updateDebug('未找到商品元素，可能页面结构变化');
+                return [];
+            }
+
+            products.forEach(product => {
+                const asin = product.getAttribute('data-asin') || '';
+                if (!asin || asin.length !== 10) return;
+
+                // 提取标题
+                const titleEl = product.querySelector('h2.a-size-base-plus span') || 
+                               product.querySelector('h2 a span') || 
+                               product.querySelector('h2[aria-label] span');
+                const title = titleEl ? titleEl.textContent.trim() : '无标题';
+
+                // 新增：关键词过滤判断 - 包含任意关键词则跳过该商品
+                if (isTitleNeedFilter(title)) {
+                    filteredCount++;
+                    return; // 舍去该商品，不加入结果集
+                }
+
+                // 生成链接
+                const link = `https://www.amazon.com/dp/${asin}?psc=1`;
+
+                // 提取评论数
+                let reviewCount = '0';
+                try {
+                    const reviewWrapper = product.querySelector(`.s-csa-instrumentation-wrapper[data-csa-c-asin="${asin}"]`);
+                    if (reviewWrapper) {
+                        const reviewLink = reviewWrapper.querySelector('a');
+                        if (reviewLink) {
+                            const reviewText = reviewLink.textContent.trim();
+                            const match = reviewText.match(/\((\d+)\)/);
+                            if (match && match[1]) {
+                                reviewCount = match[1];
+                            } else {
+                                const ariaLabel = reviewLink.getAttribute('aria-label');
+                                if (ariaLabel) {
+                                    const numMatch = ariaLabel.match(/(\d+) ratings/);
+                                    if (numMatch && numMatch[1]) {
+                                        reviewCount = numMatch[1];
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (reviewErr) {
+                    updateDebug(`提取评论数出错: ${reviewErr.message}`);
+                    reviewCount = '提取失败';
+                }
+
+                // 提取图片链接（根据提供的HTML结构定制）
+                let imageUrl = '未找到图片';
+                try {
+                    // 查找图片容器
+                    const imageContainer = product.querySelector('.s-product-image-container');
+                    if (imageContainer) {
+                        // 找到图片元素
+                        const imgElement = imageContainer.querySelector('.s-image');
+                        if (imgElement) {
+                            // 优先从srcset获取800分辨率的图片
+                            const srcset = imgElement.getAttribute('srcset');
+                            if (srcset) {
+                                // 分割srcset并查找包含800的图片链接
+                                const sources = srcset.split(',');
+                                const highResSource = sources.find(s => s.includes('UL800'));
+                                if (highResSource) {
+                                    imageUrl = highResSource.trim().split(' ')[0];
+                                } else {
+                                    // 如果没有800分辨率，使用默认src
+                                    imageUrl = imgElement.src;
+                                }
+                            } else {
+                                // 没有srcset则直接使用src
+                                imageUrl = imgElement.src;
+                            }
+                        }
+                    }
+                } catch (imageErr) {
+                    updateDebug(`提取图片链接出错: ${imageErr.message}`);
+                    imageUrl = '提取失败';
+                }
+
+                // 去重检查
+                const isDuplicate = extractedData.some(item => item.asin === asin);
+                if (!isDuplicate) {
+                    items.push({ title, link, asin, reviewCount, imageUrl });
+                }
+            });
+
+            // 新增：打印过滤统计信息
+            if (filteredCount > 0) {
+                updateDebug(`当前页过滤掉 ${filteredCount} 个包含指定关键词的商品`);
+            }
+            updateDebug(`当前页提取到 ${items.length} 个新商品`);
+            return items;
+        } catch (e) {
+            updateDebug(`提取数据出错: ${e.message}`);
+            return [];
+        }
+    };
+
+    // 查找下一页按钮
+    const findNextPageButton = () => {
+        try {
+            const selectors = [
+                'a[aria-label="Next Page"]',
+                'a.s-pagination-next',
+                'li.a-last a',
+                'div.pagination-next a'
+            ];
+
+            for (const selector of selectors) {
+                const btn = document.querySelector(selector);
+                if (btn && !btn.disabled && !btn.classList.contains('a-disabled') && btn.offsetParent !== null) {
+                    updateDebug(`使用选择器 ${selector} 找到下一页按钮`);
+                    return btn;
+                }
+            }
+
+            updateDebug('未找到可用的下一页按钮');
+            return null;
+        } catch (e) {
+            updateDebug(`查找下一页按钮出错: ${e.message}`);
+            return null;
+        }
+    };
+
+    // 模拟点击
+    const simulateClick = (element) => {
+        return new Promise(resolve => {
+            if (!isRunning) {
+                resolve(false);
+                return;
+            }
+            
+            if (!element) {
+                resolve(false);
+                return;
+            }
+            
+            try {
+                const rect = element.getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                
+                updateDebug(`模拟点击位置: (${Math.round(centerX)}, ${Math.round(centerY)})`);
+                
+                const mouseOverEvent = new MouseEvent('mouseover', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: centerX,
+                    clientY: centerY
+                });
+                
+                const mouseDownEvent = new MouseEvent('mousedown', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: centerX,
+                    clientY: centerY
+                });
+                
+                const mouseUpEvent = new MouseEvent('mouseup', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: centerX,
+                    clientY: centerY
+                });
+                
+                const clickEvent = new MouseEvent('click', {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: centerX,
+                    clientY: centerY
+                });
+                
+                element.dispatchEvent(mouseOverEvent);
+                
+                setTimeout(() => {
+                    if (!isRunning) {
+                        resolve(false);
+                        return;
+                    }
+                    
+                    element.dispatchEvent(mouseDownEvent);
+                    
+                    setTimeout(() => {
+                        if (!isRunning) {
+                            resolve(false);
+                            return;
+                        }
+                        
+                        element.dispatchEvent(mouseUpEvent);
+                        element.dispatchEvent(clickEvent);
+                        
+                        setTimeout(() => resolve(true), randomDelay(...HUMAN_DELAY.CLICK_DELAY));
+                    }, randomDelay(50, 150));
+                }, randomDelay(300, 600));
+            } catch (e) {
+                updateDebug(`模拟点击出错: ${e.message}`);
+                resolve(false);
+            }
+        });
+    };
+
+    // 等待页面加载
+    const waitForPageLoad = () => {
+        return new Promise((resolve, reject) => {
+            const maxWait = 20000;
+            const startTime = Date.now();
+            const checkInterval = 800;
+            let stableCount = 0;
+            let checkTimer;
+
+            const checkLoaded = () => {
+                if (!isRunning) {
+                    clearTimeout(checkTimer);
+                    reject(new Error('用户已停止提取'));
+                    return;
+                }
+                
+                if (Date.now() - startTime > maxWait) {
+                    clearTimeout(checkTimer);
+                    reject(new Error('页面加载超时'));
+                    return;
+                }
+
+                try {
+                    const productCount = document.querySelectorAll('[data-asin]').length;
+                    if (productCount > 5) {
+                        stableCount++;
+                        if (stableCount >= 2) {
+                            clearTimeout(checkTimer);
+                            resolve();
+                            return;
+                        }
+                    } else {
+                        stableCount = 0;
+                    }
+                } catch (e) {
+                    updateDebug(`检查页面加载出错: ${e.message}`);
+                }
+
+                checkTimer = setTimeout(checkLoaded, checkInterval);
+            };
+
+            checkTimer = setTimeout(checkLoaded, checkInterval);
+        });
+    };
+
+    // 显示提取的数据（新增图片链接列展示）
+    const displayExtractedData = (uiRef) => {
+        const currentUi = uiRef || ui;
+        
+        try {
+            if (!currentUi || !currentUi.results) {
+                throw new Error('结果显示区域未找到');
+            }
+            
+            currentUi.results.innerHTML = '';
+            extractedData.forEach((item, index) => {
+                const itemEl = document.createElement('div');
+                itemEl.style.cssText = `
+                    padding: 8px 0;
+                    border-bottom: 1px solid #f0f0f0;
+                    display: grid;
+                    grid-template-columns: 2fr 2fr 1fr 3fr;
+                    gap: 10px;
+                `;
+                itemEl.innerHTML = `
+                    <div style="word-break: break-word;">${index + 1}. ${item.title}</div>
+                    <div style="word-break: break-all; color: #0066c0; font-size: 12px;">${item.link}</div>
+                    <div style="color: #666; font-size: 12px;">${item.reviewCount}</div>
+                    <div style="word-break: break-all; color: #117a37; font-size: 12px;">${item.imageUrl}</div>
+                `;
+                currentUi.results.appendChild(itemEl);
+            });
+            currentUi.results.scrollTop = currentUi.results.scrollHeight;
+        } catch (e) {
+            console.error('显示数据出错:', e);
+            updateDebug(`显示数据出错: ${e.message}`);
+        }
+    };
+
+    // 添加新提取的数据
+    const addNewItems = (newItems) => {
+        if (newItems.length === 0) return;
+        
+        try {
+            extractedData = [...extractedData, ...newItems];
+            displayExtractedData();
+        } catch (e) {
+            updateDebug(`添加新数据出错: ${e.message}`);
+        }
+    };
+
+    // 提取流程控制
+    const startExtraction = () => {
+        if (isRunning) {
+            updateDebug('已经在运行中，无需重复启动');
+            return;
+        }
+        
+        if (!ui) {
+            updateDebug('UI未初始化，无法启动');
+            return;
+        }
+        
+        try {
+            pageLimit = parseInt(ui.pageLimitInput.value) || 5;
+            if (pageLimit < 1 || pageLimit > 50) {
+                alert('请设置1-50之间的页数');
+                return;
+            }
+
+            isRunning = true;
+            ui.startBtn.disabled = true;
+            ui.stopBtn.style.display = 'block';
+            ui.startBtn.style.display = 'none';
+            ui.copyBtn.disabled = false;
+            // 新增：显示关键词过滤状态
+            const filterKeywords = getFormattedFilterKeywords();
+            const keywordTip = filterKeywords.length > 0 ? `，过滤关键词：${filterKeywords.join(', ')}` : '';
+            updateStatus(`开始提取，计划提取 ${pageLimit} 页，当前页: ${currentPage}${keywordTip}`);
+            updateDebug('初始化提取流程');
+
+            if (extractionLoopId) clearTimeout(extractionLoopId);
+            extractionLoopId = setTimeout(extractLoop, 1000);
+        } catch (e) {
+            updateDebug(`启动提取失败: ${e.message}`);
+            isRunning = false;
+            if (ui.startBtn) ui.startBtn.disabled = false;
+            if (ui.stopBtn) ui.stopBtn.style.display = 'none';
+            if (ui.startBtn) ui.startBtn.style.display = 'block';
+        }
+    };
+
+    // 提取循环
+    const extractLoop = async () => {
+        extractionLoopId = null;
+        
+        if (!isRunning || currentPage > pageLimit || !ui) {
+            finishExtraction();
+            return;
+        }
+
+        if (actionTimeout) clearTimeout(actionTimeout);
+        actionTimeout = setTimeout(() => {
+            updateDebug('操作超时，强制恢复');
+            isRunning = false;
+            finishExtraction('操作超时，已停止');
+        }, 30000);
+
+        try {
+            updateStatus(`正在处理第 ${currentPage} 页...`);
+            lastActiveTime = Date.now();
+            
+            await simulateScrolling();
+            if (!isRunning) throw new Error('用户已停止');
+            
+            const delayBeforeExtract = randomDelay(...HUMAN_DELAY.BEFORE_EXTRACT);
+            updateDebug(`浏览后等待 ${delayBeforeExtract}ms`);
+            await new Promise(resolve => setTimeout(resolve, delayBeforeExtract));
+            if (!isRunning) throw new Error('用户已停止');
+            
+            updateStatus(`正在提取第 ${currentPage} 页...`);
+            const newItems = extractCurrentPage();
+            if (newItems.length > 0) {
+                addNewItems(newItems);
+                updateStatus(`第 ${currentPage} 页提取完成，新增 ${newItems.length} 项，累计 ${extractedData.length} 项`);
+            } else {
+                updateStatus(`第 ${currentPage} 页未提取到新项，累计 ${extractedData.length} 项`);
+            }
+            if (!isRunning) throw new Error('用户已停止');
+            
+            if (currentPage >= pageLimit) {
+                throw new Error('已达到最大页数');
+            }
+
+            const delayBeforeNextPage = randomDelay(...HUMAN_DELAY.BETWEEN_ACTIONS);
+            updateDebug(`等待 ${delayBeforeNextPage}ms 准备翻页`);
+            await new Promise(resolve => setTimeout(resolve, delayBeforeNextPage));
+            if (!isRunning) throw new Error('用户已停止');
+            
+            const nextBtn = findNextPageButton();
+            if (nextBtn) {
+                nextBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                await new Promise(resolve => setTimeout(resolve, randomDelay(800, 1500)));
+                if (!isRunning) throw new Error('用户已停止');
+                
+                updateStatus(`准备翻到第 ${currentPage + 1} 页...`);
+                const clickSuccess = await simulateClick(nextBtn);
+                
+                if (clickSuccess) {
+                    currentPage++;
+                    lastActiveTime = Date.now();
+                    
+                    updateStatus(`正在加载第 ${currentPage} 页...`);
+                    await waitForPageLoad();
+                    updateDebug(`第 ${currentPage} 页加载完成`);
+                    
+                    extractionLoopId = setTimeout(extractLoop, randomDelay(...HUMAN_DELAY.BETWEEN_ACTIONS));
+                } else {
+                    throw new Error('点击下一页按钮失败');
+                }
+            } else {
+                forceNextPage();
+            }
+        } catch (error) {
+            updateDebug(`处理出错: ${error.message}`);
+            
+            if (error.message.includes('已达到最大页数') || 
+                error.message.includes('用户已停止')) {
+                finishExtraction();
+            } else if (currentPage < pageLimit && isRunning) {
+                updateStatus(`遇到问题，尝试恢复...`);
+                extractionLoopId = setTimeout(extractLoop, 3000);
+            } else {
+                finishExtraction(`处理中断: ${error.message}`);
+            }
+        } finally {
+            if (actionTimeout) {
+                clearTimeout(actionTimeout);
+                actionTimeout = null;
+            }
+        }
+    };
+
+    // 强制翻页
+    const forceNextPage = () => {
+        try {
+            if (currentPage >= pageLimit || !isRunning || !ui) {
+                finishExtraction();
+                return;
+            }
+
+            updateDebug('尝试强制翻页');
+            const currentUrl = new URL(window.location.href);
+            currentPage++;
+            currentUrl.searchParams.set('page', currentPage);
+            
+            updateStatus(`强制导航到第 ${currentPage} 页...`);
+            setTimeout(() => {
+                if (isRunning) {
+                    window.location.href = currentUrl.href;
+                }
+            }, randomDelay(...HUMAN_DELAY.BETWEEN_ACTIONS));
+            
+        } catch (error) {
+            updateDebug(`强制翻页失败: ${error.message}`);
+            finishExtraction(`翻页失败，已提取 ${currentPage} 页`);
+        }
+    };
+
+    // 完成提取
+    const finishExtraction = (message = '') => {
+        if (actionTimeout) clearTimeout(actionTimeout);
+        if (extractionLoopId) clearTimeout(extractionLoopId);
+        
+        isRunning = false;
+        if (ui && ui.startBtn) ui.startBtn.disabled = false;
+        if (ui && ui.stopBtn) ui.stopBtn.style.display = 'none';
+        if (ui && ui.startBtn) ui.startBtn.style.display = 'block';
+
+        if (ui && ui.status) {
+            if (message) {
+                ui.status.textContent = message;
+                ui.status.style.color = message.includes('失败') || message.includes('中断') ? '#dc3545' : '#666';
+            } else {
+                ui.status.textContent = `提取完成，共提取 ${currentPage} 页，累计 ${extractedData.length} 项`;
+                ui.status.style.color = '#28a745';
+            }
+        }
+        updateDebug(`提取流程结束: ${message || '正常完成'}`);
+    };
+
+    // 复制结果（包含图片链接）
+    const copyResults = () => {
+        if (extractedData.length === 0 || !ui) return;
+        
+        try {
+            let text = '序号\t标题\t链接\t评论数\t图片链接\n';
+            extractedData.forEach((item, index) => {
+                text += `${index + 1}\t${item.title}\t${item.link}\t${item.reviewCount}\t${item.imageUrl}\n`;
+            });
+            
+            navigator.clipboard.writeText(text).then(() => {
+                if (ui.status) {
+                    ui.status.textContent = `已复制 ${extractedData.length} 项数据到剪贴板`;
+                    ui.status.style.color = '#28a745';
+                }
+            }).catch(err => {
+                console.error('复制失败:', err);
+                if (ui.status) {
+                    ui.status.textContent = '复制失败，请手动复制';
+                    ui.status.style.color = '#dc3545';
+                }
+            });
+        } catch (e) {
+            updateDebug(`复制数据出错: ${e.message}`);
+            if (ui.status) {
+                ui.status.textContent = '复制失败，请手动复制';
+                ui.status.style.color = '#dc3545';
+            }
+        }
+    };
+
+    // 更新状态显示
+    const updateStatus = (message) => {
+        try {
+            if (!ui || !ui.status) return;
+            
+            ui.status.textContent = message;
+            ui.status.style.color = message.includes('完成') ? '#28a745' : 
+                                   message.includes('失败') || message.includes('中断') ? '#dc3545' : '#666';
+        } catch (e) {
+            console.error('更新状态失败:', e);
+        }
+    };
+
+    // 更新调试信息
+    const updateDebug = (message) => {
+        try {
+            if (!ui || !ui.debug) return;
+            
+            const time = new Date().toLocaleTimeString();
+            ui.debug.innerHTML += `[${time}] ${message}\n`;
+            if (ui.debug.innerHTML.split('\n').length > 20) {
+                const lines = ui.debug.innerHTML.split('\n');
+                ui.debug.innerHTML = lines.slice(-20).join('\n');
+            }
+            ui.debug.scrollTop = ui.debug.scrollHeight;
+        } catch (e) {
+            console.error('更新调试信息失败:', e);
+        }
+    };
+
+    // 初始化并绑定事件
+    init();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => {
+            ui = createUI();
+            bindEvents();
+        });
+    } else {
+        ui = createUI();
+        bindEvents();
+    }
+
+    // 单独的事件绑定函数
+    function bindEvents() {
+        if (!ui) return;
+        
+        ui.startBtn.addEventListener('click', startExtraction);
+        ui.stopBtn.addEventListener('click', () => {
+            isRunning = false;
+            finishExtraction('用户手动停止提取');
+        });
+        ui.resetBtn.addEventListener('click', () => {
+            if (confirm('确定要重置所有数据吗？')) {
+                resetState();
+                updateStatus('已重置所有数据');
+                updateDebug('用户手动重置状态');
+            }
+        });
+        ui.copyBtn.addEventListener('click', copyResults);
+        ui.closeBtn.addEventListener('click', () => {
+            isRunning = false;
+            if (actionTimeout) clearTimeout(actionTimeout);
+            if (extractionLoopId) clearTimeout(extractionLoopId);
+            if (extractorWindow) extractorWindow.remove();
+        });
+    }
+})();

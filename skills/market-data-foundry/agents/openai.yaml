@@ -1,4 +1,4 @@
 interface:
-  display_name: "Market Data Foundry"
-  short_description: "Govern market data and Feishu cloud delivery"
-  default_prompt: "Use $market-data-foundry to analyze market data and publish one governed Base batch with its source-and-pivot attachment and Feishu Docx."
+  display_name: "市场数据全链路交付"
+  short_description: "按固定架构完成标准或非标跨类目市场分析与飞书交付"
+  default_prompt: "使用 $market-data-foundry 执行完整交付：先通过统一编排器选择 standard_category 或 nonstandard_cross_category，生成统一 delivery-data.json；标准类目按固定 V2 流程处理，非标品或跨多个亚马逊类目时启用双口径模块；服装项目必须纳入面料战略和我司历史面料承接，所有工作簿、报告和多维表资产引用同一 run_id，最后发布并读回。"

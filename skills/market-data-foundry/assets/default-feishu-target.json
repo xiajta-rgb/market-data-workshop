@@ -1,0 +1,8 @@
+{
+  "purpose": "Market data project-batch default target",
+  "base_url": "https://xcnplmqtjyqc.feishu.cn/base/HW5ub1KGta0DzQsKvVlcZ58jnuf?table=tblMOqRmPdfN4x20&view=vewWEcWhRf",
+  "expected_table_name": "T2 类目分析批次表",
+  "expected_table_id": "tblMOqRmPdfN4x20",
+  "expected_view_id": "vewWEcWhRf",
+  "resolution_required": true
+}

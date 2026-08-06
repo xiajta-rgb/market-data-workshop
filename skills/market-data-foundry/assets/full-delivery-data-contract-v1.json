@@ -1,0 +1,9 @@
+{
+  "schema_version": "MDF-DATA-CONTRACT-1",
+  "period_fields": ["分析周期", "总销量", "总销售额_USD", "类目均价_USD", "款数"],
+  "required_market_metrics": ["总销量", "总销售额_USD", "类目均价_USD", "款数"],
+  "required_structure_dimensions": ["category", "attribute", "brand", "price"],
+  "required_top_level_sections": ["market_periods", "history_style_count", "structure_dimensions", "structure_summary", "history_metrics"],
+  "history_required_fields": ["品名", "父ASIN", "小类类目", "研发组别", "近一年销量", "近一年销售额"],
+  "missing_value": "未提供/不可计算"
+}

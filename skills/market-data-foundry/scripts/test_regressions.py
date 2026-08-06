@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -209,7 +210,7 @@ def publication_requires_preflight_and_approval() -> None:
         market_data.feishu(argparse.Namespace(
             summary=str(pivot_dir / "analysis_summary.json"), analysis_approval=str(approval_path), category_map="", scope_approval_file="", category_id="CAT-SHORTS",
             rd_group="男休闲", batch_no="US-SHORTS-20260801-01", completed_at="", period_type="月度", period="近30天截至 2026-08-01",
-            purpose="市场类目分析", base_url="https://example.feishu.cn/base/base-token", workbook_file=str(workbook),
+            purpose="市场类目分析", base_url="https://example.feishu.cn/base/base-token", workbook_file=str(workbook), online_workbook_url="https://example.feishu.cn/sheets/sht-token",
             report_url="https://example.feishu.cn/docx/doc-token", status="草稿", output=str(plan_path),
             visual_review_file="", report_visual_review_file="",
         ))
@@ -264,6 +265,91 @@ def product_layout_uses_real_field_compatible_golden_sample() -> None:
         assert all("成功率" in item for item in summary["category_layout"]), summary
 
 
+def insight_depth_requires_auditable_three_chain_output() -> None:
+    """A fluent paragraph cannot bypass the fixed insight contract."""
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        valid = {
+            "scope_analysis": "样本包含174条有效明细，覆盖2024全年、2025全年及两组旺季月均字段；剔除记录均保留在证据清单中，因此结论仅适用于已给定的类目与周期。来源不包含全市场普查、利润或流量字段，因而不对市场份额、利润率和因果关系作推断。",
+            "signal_analysis": "2025全年销量为200件、销售额为5000美元、均价25美元，较2024全年160件、4000美元、25美元增长25%；规模扩大来自销量提升，而非均价上行。款均销量从10件升至12件，说明在款数口径稳定时，动销效率也同步改善。",
+            "structure_analysis": "主力价格带贡献3000美元销售额和120件销量，款均销量12件，高于全类目10件；但高价带均价40美元且款均销量仅6件，不能据此推断高价更有效。该结构仅反映给定样本内的成交分布，未纳入广告、折扣和库存差异。",
+            "history_analysis": "我司历史款近一年销售额1200美元、销量50件，位于主力价格带；该表现证明既有款在该带存在成交记录，但未提供利润和流量字段，不能判断盈利原因。历史款样本也不能代表全部开发方向，需与市场结构和后续销售周期共同复核。",
+            "conclusion": "综合看，2025全年销量200件较2024年160件增长25%，销售额由4000美元升至5000美元，类目均价保持25美元，款均销量由10件升至12件；市场增长主要来自动销效率改善，主力价格带支撑规模，我司历史款已有1200美元销售额验证，但利润与流量未提供。",
+            "evidence_chain": [
+                {"主题": "规模增长", "事实指标": "销量200件，销售额5000美元", "比较基线": "2024年销量160件、销售额4000美元", "业务含义": "规模增长由销量提升驱动", "反证条件": "后续销量回落且仅靠均价上涨", "置信边界": "仅覆盖已提供类目和周期"},
+                {"主题": "价格带效率", "事实指标": "主力带款均销量12件", "比较基线": "类目款均销量10件，高价带6件", "业务含义": "主力带兼具规模和动销", "反证条件": "新增款后主力带效率低于类目", "置信边界": "未提供利润与投放数据"},
+                {"主题": "历史款映射", "事实指标": "我司销售额1200美元、销量50件", "比较基线": "位于市场主力价格带", "业务含义": "已有同带成交验证", "反证条件": "同带后续销量持续低于市场", "置信边界": "不能据此推断盈利或因果"},
+            ],
+            "planning_design_conclusions": [
+                {"决策主题": "价格带", "可采纳结论": "将25美元主力带作为企划优先方向", "数据依据": "主力带销量120件、销售额3000美元、款均销量12件，高于类目10件", "适用边界": "仅适用于给定类目和周期", "不采纳条件": "新款款均销量低于10件或无法落入该价格带"},
+                {"决策主题": "开发效率", "可采纳结论": "优先验证主力带的核心版型", "数据依据": "2025全年销量200件较2024年160件增长25%，款均销量由10件升至12件", "适用边界": "未提供版型和成本字段", "不采纳条件": "组合测试未达到12件款均销量"},
+                {"决策主题": "历史款", "可采纳结论": "保留已验证价格带的历史款映射作为开发参考", "数据依据": "我司历史款销量50件、销售额1200美元，位于主力价格带", "适用边界": "不能证明利润或因果", "不采纳条件": "后续同带销量持续低于市场基准"},
+            ],
+        }
+        valid_path = directory / "valid-insights.json"
+        valid_path.write_text(json.dumps(valid, ensure_ascii=False), encoding="utf-8")
+        validator = ROOT / "scripts" / "validate_insight_depth.py"
+        passed = subprocess.run([sys.executable, "-X", "utf8", str(validator), "--insights", str(valid_path)], capture_output=True, text=True, encoding="utf-8")
+        assert passed.returncode == 0, passed.stdout + passed.stderr
+        valid["evidence_chain"] = valid["evidence_chain"][:2]
+        invalid_path = directory / "invalid-insights.json"
+        invalid_path.write_text(json.dumps(valid, ensure_ascii=False), encoding="utf-8")
+        blocked = subprocess.run([sys.executable, "-X", "utf8", str(validator), "--insights", str(invalid_path)], capture_output=True, text=True, encoding="utf-8")
+        assert blocked.returncode != 0 and "缺少三条结论链" in blocked.stdout, blocked.stdout + blocked.stderr
+
+
+def decision_lesson_pool_requires_two_independent_batches() -> None:
+    """A single review may propose a lesson but can never alter the shared rule."""
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        review_paths = []
+        for batch in ("batch-a", "batch-b"):
+            review = directory / batch / "decision-review.json"
+            review.parent.mkdir()
+            review.write_text(json.dumps({"candidate_lessons": [{"rule_id": "decision-expression", "类型": "决策表达", "模块": "市场机会", "候选经验": "将数据展示改写为明确的企划取舍。"}]}, ensure_ascii=False), encoding="utf-8")
+            review_paths.append(review)
+        output = directory / "lesson-pool.json"
+        tool = ROOT / "scripts" / "aggregate_decision_lessons.py"
+        completed = subprocess.run([sys.executable, "-X", "utf8", str(tool), "--reviews", *(str(path) for path in review_paths), "--output", str(output)], capture_output=True, text=True, encoding="utf-8")
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        pool = json.loads(output.read_text(encoding="utf-8"))["candidate_pool"]
+        assert pool[0]["status"] == "可人工晋升" and pool[0]["auto_promote"] is False and pool[0]["模块"] == "市场机会", pool
+
+
+def decision_quality_rejects_data_display_without_project_choices() -> None:
+    """Promoted rule: a numerical description without a decision must fail closed."""
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        data_path = directory / "delivery-data.json"
+        insight_path = directory / "insights.json"
+        data_path.write_text(json.dumps({"structure_summary": {"top_categories": [{"小类目": "A类", "销量": 100}], "price_bands": [{"价格段": "20-25美元", "销量": 100}]}, "history_structure_summary": {"by_product_category": [{"商品品类": "中裤", "销量": 50}]}}, ensure_ascii=False), encoding="utf-8")
+        insight = {
+            "scope_analysis": "本批市场包含100件销量和1000美元销售额，覆盖一个完整销售周期。",
+            "signal_analysis": "市场销量100件、销售额1000美元、均价10美元，较上一周期增加10件。",
+            "structure_analysis": "A类销量100件、销售额1000美元，20-25美元价格带销量100件、款均销量20件。",
+            "history_analysis": "我司中裤销量50件、销售额500美元，较同类历史款增加5件。",
+            "conclusion": "市场销量100件、销售额1000美元、均价10美元、款均销量20件，较上一周期增长10%。",
+            "evidence_chain": [],
+            "planning_design_conclusions": [
+                {"可采纳结论": "分析20-25美元价格带", "数据依据": "销量100件"},
+                {"可采纳结论": "研究中裤商品", "数据依据": "销售额500美元"},
+                {"可采纳结论": "比较历史款", "数据依据": "款均销量20件"},
+            ],
+        }
+        insight_path.write_text(json.dumps(insight, ensure_ascii=False), encoding="utf-8")
+        tool = ROOT / "scripts" / "audit_decision_quality.py"
+        blocked = subprocess.run([sys.executable, "-X", "utf8", str(tool), "--data", str(data_path), "--insights", str(insight_path), "--strict"], capture_output=True, text=True, encoding="utf-8")
+        assert blocked.returncode != 0 and "市场机会没有形成明确项目取舍" in blocked.stdout, blocked.stdout + blocked.stderr
+        insight["signal_analysis"] += "项目优先配置核心款资源。"
+        insight["structure_analysis"] += "项目集中A类与20-25美元主线开发。"
+        insight["history_analysis"] += "我司承接中裤平台并配置开发资源。"
+        for item in insight["planning_design_conclusions"]:
+            item["可采纳结论"] = "优先配置对应商品方向"
+        insight_path.write_text(json.dumps(insight, ensure_ascii=False), encoding="utf-8")
+        passed = subprocess.run([sys.executable, "-X", "utf8", str(tool), "--data", str(data_path), "--insights", str(insight_path), "--strict"], capture_output=True, text=True, encoding="utf-8")
+        assert passed.returncode == 0, passed.stdout + passed.stderr
+
+
 if __name__ == "__main__":
     cross_year_season_is_anchored()
     historical_pivot_keeps_seasonal_and_full_year_metrics()
@@ -275,4 +361,7 @@ if __name__ == "__main__":
     two_table_intake_requires_approved_merge_plan()
     publication_requires_preflight_and_approval()
     product_layout_uses_real_field_compatible_golden_sample()
+    insight_depth_requires_auditable_three_chain_output()
+    decision_lesson_pool_requires_two_independent_batches()
+    decision_quality_rejects_data_display_without_project_choices()
     print("regression validation passed")

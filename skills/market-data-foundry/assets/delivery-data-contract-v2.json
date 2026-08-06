@@ -1,0 +1,62 @@
+{
+  "schema_version": "MDF-DELIVERY-DATA-2",
+  "description": "统一市场数据交付包：标准类目与非标品跨类目共用",
+  "required_top_level_fields": [
+    "schema_version",
+    "run",
+    "mode",
+    "sources",
+    "populations",
+    "periods",
+    "metrics",
+    "evidence",
+    "artifacts",
+    "publication"
+  ],
+  "required_structure_dimensions": [
+    "category",
+    "material",
+    "attribute",
+    "brand",
+    "price"
+  ],
+  "required_history_dimensions_for_apparel": [
+    "material",
+    "category",
+    "rd_group"
+  ],
+  "apparel_dimension_framework": [
+    "category",
+    "material_composition",
+    "material_style",
+    "fit_or_silhouette",
+    "length",
+    "neckline_or_collar",
+    "sleeve",
+    "pocket_or_storage",
+    "closure_or_placket",
+    "color_or_pattern",
+    "scene_or_function",
+    "price_band",
+    "brand",
+    "launch_or_lifecycle",
+    "rating_and_review_velocity",
+    "owned_material_history"
+  ],
+  "modes": [
+    "standard_category",
+    "nonstandard_cross_category"
+  ],
+  "population_types": [
+    "overall",
+    "strict",
+    "excluded"
+  ],
+  "publication_rules": {
+    "single_canonical_package": true,
+    "all_artifacts_must_reference_run_id": true,
+    "base_write_requires_preflight": true,
+    "base_write_requires_readback": true,
+    "url_fields_use_link_text_object": true
+  }
+}

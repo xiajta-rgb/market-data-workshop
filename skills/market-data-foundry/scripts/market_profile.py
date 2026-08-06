@@ -46,8 +46,8 @@ ALIASES = {
 
 ATTRIBUTE_TERMS = (
     "面料", "材质", "material", "fabric", "设计", "design", "版型", "fit", "风格", "style", "场景", "scene",
-    "颜色", "color", "图案", "pattern", "裤长", "长度", "length", "腰", "口袋", "pocket", "工艺", "craft",
-    "款式", "成分", "门襟", "领型", "袖型", "裙长", "鞋跟", "闭合", "适用", "occasion", "feature",
+    "颜色", "color", "图案", "pattern", "纹理", "花型", "裤长", "长度", "内长", "length", "腰", "腰头", "口袋", "pocket", "工艺", "craft",
+    "款式", "成分", "面料组织", "廓形", "轮廓", "门襟", "领型", "领口", "袖型", "袖长", "裙长", "鞋跟", "闭合", "功能", "卖点", "尺码", "季节", "生命周期", "适用", "occasion", "feature",
 )
 AUTO_PIVOT_EXCLUDE_TERMS = (
     "sku", "链接", "link", "url", "卖家", "seller", "广告", "ad", "coupon", "qa", "q&a",
@@ -165,9 +165,38 @@ def inline_period_profile(rows: list[dict[str, Any]], headers: list[str]) -> dic
     """
     monthly: dict[tuple[str, int, int], str] = {}
     annual: dict[tuple[str, int], str] = {}
+    seasonal_summaries: dict[tuple[str, int, tuple[int, ...]], str] = {}
     source_fields: list[str] = []
     for header in headers:
         measure = inline_measure(header)
+        # Some established planning workbooks store a whole winter season as
+        # `2311-01销量` / `2411-01销售额`, rather than exposing individual
+        # monthly columns.  It is a declared seasonal aggregate, not a month
+        # value and must not be expanded or relabelled as an annual measure.
+        season_summary = re.search(r"(?<!\d)(\d{2})11\s*-\s*0?1", header)
+        if measure and season_summary:
+            year = 2000 + int(season_summary.group(1))
+            key = (measure, year, (11, 12, 1))
+            if key in seasonal_summaries:
+                raise ValueError(f"同一年度旺季汇总指标重复：{seasonal_summaries[key]} / {header}")
+            seasonal_summaries[key] = header
+            source_fields.append(header)
+            continue
+        # A source may provide a declared within-year aggregate such as
+        # `202406-08春夏旺季月均销量`. It is already a seasonal average and
+        # must remain a single source metric rather than being expanded into
+        # three monthly values or confused with an annual total.
+        seasonal_range = re.search(r"(20\d{2})(0?[1-9]|1[0-2])\s*-\s*(0?[1-9]|1[0-2])", header)
+        if measure and seasonal_range:
+            year = int(seasonal_range.group(1))
+            start, end = int(seasonal_range.group(2)), int(seasonal_range.group(3))
+            months = tuple(range(start, end + 1)) if start <= end else tuple([*range(start, 13), *range(1, end + 1)])
+            key = (measure, year, months)
+            if key in seasonal_summaries:
+                raise ValueError(f"同一年度旺季汇总指标重复：{seasonal_summaries[key]} / {header}")
+            seasonal_summaries[key] = header
+            source_fields.append(header)
+            continue
         year_match = re.search(r"(20\d{2})", header)
         if not measure or not year_match:
             continue
@@ -189,6 +218,15 @@ def inline_period_profile(rows: list[dict[str, Any]], headers: list[str]) -> dic
     families: list[dict[str, Any]] = []
     for measure in ("units", "revenue"):
         label = "销量" if measure == "units" else "销售额($)"
+        for (kind, year, months), field in sorted(seasonal_summaries.items(), key=lambda item: item[0][1]):
+            if kind != measure:
+                continue
+            month_label = "-".join(f"{month:02d}" for month in months)
+            target = f"{year}年旺季({month_label})月均{label}"
+            for row in rows:
+                row[target] = number(row.get(field))
+            calculated.append(target)
+            families.append({"mode": "seasonal", "measure": measure, "year": year, "months": list(months), "source_fields": [field], "source_granularity": "declared_season_aggregate"})
         by_year: dict[int, list[int]] = {}
         for kind, year, month in monthly:
             if kind == measure:
@@ -501,6 +539,15 @@ def price_segment(value: Any, band: tuple[float, float, float]) -> str:
     return f"${start:g}-${start + step:g}"
 
 
+def infer_price_band(rows: list[dict[str, Any]], step: float = 5.0) -> tuple[float, float, float] | None:
+    values = [number(row.get("价格($)")) for row in rows if number(row.get("价格($)")) >= 0]
+    if not values:
+        return None
+    low = (min(values) // step) * step
+    high = ((max(values) // step) + 1) * step
+    return (low, high, step)
+
+
 def launch_year(value: Any) -> str:
     match = re.search(r"(19\d{2}|20\d{2})", str(value or ""))
     return match.group(1) if match else "未设置"
@@ -671,7 +718,7 @@ def pivot(args: argparse.Namespace) -> int:
     if not metrics or any(metric not in headers for metric in metrics):
         raise ValueError(f"无法确定透视指标；可用字段：{headers}")
     dimensions = [resolve_pivot_dimension(item.strip(), headers) for item in args.rows.split(",") if item.strip()]
-    price_band = parse_price_band(args.price_band) if args.price_band else None
+    price_band = parse_price_band(args.price_band) if args.price_band else infer_price_band(rows, 5.0)
     if dimensions == ["auto"]:
         dimension_sets = [(header,) for header in headers if manual_attribute(header) and auto_pivot_attribute(header, rows)]
         if not dimension_sets:
@@ -683,6 +730,8 @@ def pivot(args: argparse.Namespace) -> int:
             raise ValueError("透视维度必须来自合并后的字段；价格段和上架年份为受支持的派生维度")
         if "价格段" in dimensions and "价格($)" not in headers:
             raise ValueError("价格段透视需要 价格($) 字段")
+        if "价格段" in dimensions and price_band is None:
+            raise ValueError("价格段透视没有可解析的数值价格；不能生成伪价格段")
         if "上架年份" in dimensions and "上架时间" not in headers:
             raise ValueError("上架年份透视需要 上架时间 字段")
         dimension_sets = [tuple(dimensions)]
@@ -725,7 +774,8 @@ def pivot(args: argparse.Namespace) -> int:
             "required_raw_metrics": required_historical_metrics or inline_profile["calculated_fields"],
             "required_derived_metrics": ["商品款数", "款均价", "款均销", "销量同比", "销售额同比"] if (required_historical_metrics or inline_profile["detected"]) else [],
             "validated": True,
-            "note": "历史双周期模式会强制保留旺季与全年销量/销售额、同比、商品款数、款均价和款均销。",
+            "price_band": {"step_usd": price_band[2], "min_usd": price_band[0], "max_usd": price_band[1]} if price_band else {"status": "not_applicable"},
+            "note": "历史双周期模式会强制保留旺季与全年销量/销售额、同比、商品款数、款均价和款均销；价格段默认按5美元步长推导。",
         },
         "limitations": limitations,
     }
@@ -807,9 +857,10 @@ def product_layout(args: argparse.Namespace) -> int:
     required = {
         "--product-name-field": args.product_name_field,
         "--category-field": args.category_field,
-        "--launch-field": args.launch_field,
         "--metric-field": args.metric_field,
     }
+    if args.launch_field:
+        required["--launch-field"] = args.launch_field
     missing = [flag for flag, field in required.items() if field not in headers]
     if missing:
         raise ValueError(f"产品布局字段不存在：{', '.join(missing)}；可用字段：{headers}")
@@ -831,7 +882,8 @@ def product_layout(args: argparse.Namespace) -> int:
             raise ValueError(f"产品名称字段 {args.product_name_field} 存在空值，不能可靠合并款式")
         category, metric = cell_text(row.get(args.category_field)), number(row.get(args.metric_field))
         source_metric_total += metric
-        date, image = launch_date(row.get(args.launch_field)), cell_text(row.get(args.image_field)) if args.image_field else ""
+        date = launch_date(row.get(args.launch_field)) if args.launch_field else ""
+        image = cell_text(row.get(args.image_field)) if args.image_field else ""
         success_value = cell_text(row.get(args.success_field)) if args.success_field else ""
         style = styles.setdefault(name, {"name": name, "image": image, "categories": set(), "launch": date, "records": 0, "metric": 0.0, "success_values": []})
         style["records"] += 1
@@ -941,7 +993,7 @@ def main() -> int:
     layout_parser.add_argument("input", help="product performance source, optionally workbook.xlsx::Sheet")
     layout_parser.add_argument("--product-name-field", default="品名")
     layout_parser.add_argument("--category-field", required=True)
-    layout_parser.add_argument("--launch-field", default="最早上架")
+    layout_parser.add_argument("--launch-field", default="", help="optional source launch-date field; omit when the product-performance Base has none")
     layout_parser.add_argument("--metric-field", required=True, help="exact source measure; do not relabel its period")
     layout_parser.add_argument("--period-label", required=True, help="user-confirmed measure period; never inferred")
     layout_parser.add_argument("--image-field", default="图片")

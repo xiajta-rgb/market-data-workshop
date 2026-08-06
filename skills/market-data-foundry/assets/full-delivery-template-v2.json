@@ -1,0 +1,29 @@
+{
+  "template_id": "MDF-FULL-DELIVERY-V2",
+  "report_headings": [
+    "一、数据范围与口径",
+    "二、决策信号与核心指标",
+    "三、市场结构",
+    "四、我司历史产品表现",
+    "五、调研总结",
+    "六、交付物与边界"
+  ],
+  "workbook_sheets": [
+    "指标总览",
+    "合并明细",
+    "透视_类目",
+    "透视_属性",
+    "透视_品牌",
+    "透视_价格"
+  ],
+  "report": {
+    "kpi_cards": 4,
+    "grids": 2,
+    "whiteboards": 0,
+    "continuous_history_table": 1,
+    "material_strategy_required_for_apparel": true,
+    "history_material_mapping_required_for_apparel": true,
+    "decision_chain": ["市场机会", "商品机会", "我司承接", "项目商品架构"],
+    "decision_tables": ["市场机会优先级", "商品配方", "我司资产", "架构层级"]
+  }
+}

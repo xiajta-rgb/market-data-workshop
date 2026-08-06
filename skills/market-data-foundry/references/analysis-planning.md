@@ -1,3 +1,7 @@
+<!-- 适用场景：分析前需要生成维度、透视和交叉分析计划时读取。 -->
+<!-- 前置条件：已确认类目、期间、来源和用户要回答的业务问题。 -->
+<!-- 阻断条件：计划超出源字段、统计期间或证据边界。 -->
+<!-- 输出物：待确认的分析计划和可执行透视清单。 -->
 # Source-to-analysis planning gate
 
 This is the primary business review. It occurs before merge, pivot generation, reports, workbooks, or Feishu publication. Visual review remains a separate delivery-quality gate.
@@ -12,8 +16,8 @@ This is the primary business review. It occurs before merge, pivot generation, r
 
 Run `analysis-plan` to create a hash-bound proposal containing only source metadata and recommendations:
 
-1. **业务拆解**: single business dimensions such as category, brand, material, design, fit, style, scene, colour, or price band.
-2. **交叉分析**: approved pairs such as category × brand, material × design, or style × price band.
+1. **业务拆解**: single business dimensions such as category, material composition, material style, construction, fit, length, neckline, sleeve, pocket, closure, colour, pattern, brand, style, scene, function, launch lifecycle, or price band. For apparel, read `references/apparel-dimension-framework.md` and prioritize material, fit, scene/function, and price band.
+2. **交叉分析**: approved pairs such as category × brand, material × design, material × fit, material × price band, material × scene/function, or style × price band. Apparel planning should propose at least one material cross-analysis whenever material fields exist.
 3. **一级复合指标**: one business dimension plus base and derived business metrics, for example sales, revenue, product count, and weighted transaction price.
 4. **二级复合指标**: a primary business dimension plus a secondary business dimension and the same approved metric set.
 

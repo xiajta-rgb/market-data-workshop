@@ -1,0 +1,1 @@
+{"rows":[{"field":"所属类目"}],"values":[{"field":"款数","summarize_by":"sum"},{"field":"销量","summarize_by":"sum"},{"field":"销售额_USD","summarize_by":"sum"}],"auto_fit_col":true,"show_row_grand_total":true,"show_col_grand_total":true}
