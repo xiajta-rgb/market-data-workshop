@@ -1,0 +1,56 @@
+{
+  "schema_version": "MDF-CASE-POOL-1",
+  "pool_id": "market-history-html-approved-cases",
+  "policy": {
+    "default_status": "excluded",
+    "promotion": "仅允许显式登记且通过 HTML manifest、交付清单和源文件哈希校验的案例进入可复用案例池。",
+    "test_artifacts": "测试、临时重跑、旧版页面和未验收文档默认排除；不会因文件位于 outputs/ 下而自动获得案例资格。",
+    "revalidation": "HTML 或其输入源发生变化后必须重新运行 validate_market_history_html.py，并更新本注册表中的固定哈希。",
+    "deletion": "本注册表不删除历史产物；excluded 仅表示不可作为模板、案例或视觉参考复用。"
+  },
+  "approved_cases": [
+    {
+      "case_id": "html-hoodies-complete-v2",
+      "status": "approved",
+      "category": "男士卫衣",
+      "title": "美国男士卫衣市场分析",
+      "html_path": "outputs/case-pool/approved/html-hoodies-complete-v2/html/market-analysis.html",
+      "manifest_path": "outputs/case-pool/approved/html-hoodies-complete-v2/audit/delivery-manifest.json",
+      "checklist_path": "outputs/case-pool/approved/html-hoodies-complete-v2/audit/delivery-checklist.md",
+      "package_path": "outputs/case-pool/approved/html-hoodies-complete-v2",
+      "case_manifest_path": "outputs/case-pool/approved/html-hoodies-complete-v2/case-manifest.json",
+      "capability_map_path": "outputs/case-pool/approved/html-hoodies-complete-v2/demo/capability-map.json",
+      "demo_path": "outputs/case-pool/approved/html-hoodies-complete-v2/demo/demo-script.md",
+      "validation_run_id": "html-deaeaad8d709d4cf",
+      "html_sha256": "cb1e0e0623bed07bf33a4bdb1d36ff5565cd4f347a0ec2165a68b91cfaab884d",
+      "approved_scope": ["HTML页面结构", "统一属性字段透视", "品类偏好组合透视", "品牌所在地胶囊", "Amazon价格带排除筛选", "上架年份×面料透视", "同比展示", "结论卡片", "图片展示", "我司历史面料透视", "我司历史布局透视", "我司历史布局研发组别筛选", "我司布局研发组别与面料字段", "透视数据条明细弹窗", "商品洞察机会卡"],
+      "approval_note": "真实卫衣竞品源与我司历史源重跑、属性覆盖和浏览器视觉验收通过"
+    },
+    {
+      "case_id": "html-shorts-complete-v2",
+      "status": "approved",
+      "category": "男士短裤",
+      "title": "美国男士短裤市场分析",
+      "html_path": "outputs/case-pool/approved/html-shorts-complete-v2/html/market-analysis.html",
+      "manifest_path": "outputs/case-pool/approved/html-shorts-complete-v2/audit/delivery-manifest.json",
+      "checklist_path": "outputs/case-pool/approved/html-shorts-complete-v2/audit/delivery-checklist.md",
+      "package_path": "outputs/case-pool/approved/html-shorts-complete-v2",
+      "case_manifest_path": "outputs/case-pool/approved/html-shorts-complete-v2/case-manifest.json",
+      "capability_map_path": "outputs/case-pool/approved/html-shorts-complete-v2/demo/capability-map.json",
+      "demo_path": "outputs/case-pool/approved/html-shorts-complete-v2/demo/demo-script.md",
+      "validation_run_id": "html-13ef77daadd8262f",
+      "html_sha256": "347288dbb0f9e2c979023b0cd8ce934cdd46d8252e4de301910dd87d45ec13d4",
+      "approved_scope": ["HTML页面结构", "统一属性字段透视", "品类偏好组合透视", "品牌所在地胶囊", "Amazon价格带排除筛选", "上架年份×面料透视", "两年同比展示", "结论卡片", "图片展示", "我司历史面料透视", "我司历史布局透视", "我司历史布局研发组别筛选", "我司布局研发组别与面料字段", "透视数据条明细弹窗", "商品洞察机会卡"],
+      "approval_note": "真实短裤竞品源与我司历史源重跑、属性覆盖和浏览器视觉验收通过"
+    }
+  ],
+  "excluded_path_prefixes": [
+    "outputs/historical-cards/",
+    "outputs/live-base-history-",
+    "outputs/rerun-20260817-aw-shirt/",
+    "outputs/rerun-20260817-short-test/",
+    "outputs/doc-image-test/",
+    "outputs/mdf-0001-reference-rendered/"
+  ],
+  "excluded_statuses": ["candidate", "test", "draft", "rejected", "superseded"]
+}

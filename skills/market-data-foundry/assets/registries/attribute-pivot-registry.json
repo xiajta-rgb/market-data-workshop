@@ -1,0 +1,90 @@
+{
+  "schema_version": "MDF-ATTRIBUTE-PIVOT-1",
+  "description": "服装类目属性透视的唯一字段注册表。生成器、校验器和案例清单共用此文件。",
+  "missing_tokens": ["", "/", "nan", "None", "NaN", "null"],
+  "groups": [
+    {
+      "id": "material",
+      "label": "面料",
+      "fields": [
+        {"name": "面料成分", "direct_pivot": true},
+        {"name": "面料风格", "direct_pivot": true},
+        {"name": "面料组织", "direct_pivot": true},
+        {"name": "材质", "direct_pivot": true},
+        {"name": "面料", "direct_pivot": true},
+        {"name": "布底", "direct_pivot": true},
+        {"name": "图案肌理", "direct_pivot": true},
+        {"name": "绒感", "direct_pivot": true},
+        {"name": "绒布种类", "direct_pivot": true},
+        {"name": "绒颜色", "direct_pivot": true},
+        {"name": "含棉量", "direct_pivot": true},
+        {"name": "重量", "direct_pivot": true},
+        {"name": "克重", "direct_pivot": true}
+      ]
+    },
+    {
+      "id": "fit",
+      "label": "版型",
+      "fields": [
+        {"name": "版型", "direct_pivot": true},
+        {"name": "廓形", "direct_pivot": true},
+        {"name": "肩型", "direct_pivot": true},
+        {"name": "内长", "direct_pivot": true}
+      ]
+    },
+    {
+      "id": "design",
+      "label": "设计点",
+      "fields": [
+        {"name": "领口", "direct_pivot": true},
+        {"name": "领型", "direct_pivot": true},
+        {"name": "开合方式", "direct_pivot": true},
+        {"name": "闭合方式", "direct_pivot": true},
+        {"name": "口袋", "direct_pivot": true},
+        {"name": "口袋类型", "direct_pivot": true},
+        {"name": "腰头设计", "direct_pivot": true},
+        {"name": "设计点标签", "derived_from": ["五点", "其他核心卖点", "备注", "详细参数"], "direct_pivot": true}
+      ]
+    },
+    {
+      "id": "scene",
+      "label": "场景",
+      "fields": [
+        {"name": "场景风格", "direct_pivot": true},
+        {"name": "风格场景", "direct_pivot": true},
+        {"name": "适配季节", "direct_pivot": true}
+      ]
+    }
+  ],
+  "deferred_text_fields": [
+    {"name": "五点", "reason": "原始长文本；先按可追溯关键词提取设计点标签"},
+    {"name": "其他核心卖点", "reason": "原始卖点文本；先按可追溯关键词提取设计点标签"},
+    {"name": "备注", "reason": "混合备注；保留结构化值，同时参与设计点标签提取"},
+    {"name": "详细参数", "reason": "原始参数长文本；只参与设计点标签提取，不直接按整段文本分组"}
+  ],
+  "combination_pivots": [
+    {"id": "material_fit", "label": "面料 × 版型", "groups": ["material", "fit"], "max_rows": 60},
+    {"id": "material_design", "label": "面料 × 设计点", "groups": ["material", "design"], "max_rows": 80},
+    {"id": "fit_design", "label": "版型 × 设计点", "groups": ["fit", "design"], "max_rows": 80}
+  ],
+  "category_combination_preferences": [
+    {"id": "bottom_fit_inseam", "label": "版型 × 内长", "keywords": ["短裤", "中裤", "shorts", "short"], "fields": ["版型", "内长"], "max_rows": 80},
+    {"id": "bottom_scene_fit", "label": "场景 × 版型", "keywords": ["短裤", "中裤", "shorts", "short"], "fields": ["scene", "fit"], "max_rows": 80},
+    {"id": "bottom_scene_inseam", "label": "场景 × 内长", "keywords": ["短裤", "中裤", "shorts", "short"], "fields": ["scene", "内长"], "max_rows": 80},
+    {"id": "top_scene_fit", "label": "场景 × 版型", "keywords": [], "fields": ["scene", "fit"], "max_rows": 80}
+  ],
+  "design_tag_rules": [
+    {"tag": "口袋功能", "keywords": ["口袋", "pocket", "pockets"]},
+    {"tag": "拉链结构", "keywords": ["拉链", "zipper", "zip up", "zip-up"]},
+    {"tag": "抽绳结构", "keywords": ["抽绳", "drawstring"]},
+    {"tag": "松紧结构", "keywords": ["松紧", "elastic", "弹力腰"]},
+    {"tag": "弹力面料", "keywords": ["弹力", "stretch", "spandex", "elastane"]},
+    {"tag": "速干功能", "keywords": ["速干", "quick-dry", "quick dry", "moisture wicking"]},
+    {"tag": "防水防泼", "keywords": ["防水", "防泼", "waterproof", "water resistant", "water-resistant"]},
+    {"tag": "保暖绒感", "keywords": ["加绒", "抓绒", "绒", "fleece", "sherpa", "warm"]},
+    {"tag": "图案装饰", "keywords": ["印花", "刺绣", "embroider", "print", "graphic", "logo"]},
+    {"tag": "工装功能", "keywords": ["工装", "cargo", "utility", "tactical", "multi-pocket"]},
+    {"tag": "轻量结构", "keywords": ["轻量", "lightweight"]},
+    {"tag": "重磅结构", "keywords": ["重磅", "heavyweight"]}
+  ]
+}

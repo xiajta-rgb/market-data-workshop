@@ -1,0 +1,11 @@
+{
+  "project_key": "long-polo",
+  "market_source": "C:\\Users\\xmls\\Desktop\\长polo站内站外数据汇总.xlsx",
+  "base_snapshot": "outputs/live-base-history-long-polo-20260818/base-record-list.json",
+  "output_root": "outputs",
+  "insight_policy": "config/insight-policy.json",
+  "history_category_contains": "长袖Polo",
+  "title": "长Polo｜亚马逊站内 × 独立站站外市场证据报告",
+  "max_snapshot_age_hours": 72,
+  "base_refresh_hint": "python -X utf8 scripts/fetch_product_performance_by_market_categories.py --category <小类> --output-dir outputs/live-base-history-long-polo-20260818"
+}

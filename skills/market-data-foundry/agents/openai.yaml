@@ -1,4 +1,4 @@
 interface:
   display_name: "市场数据全链路交付"
   short_description: "按固定架构完成标准或非标跨类目市场分析与飞书交付"
-  default_prompt: "使用 $market-data-foundry 执行完整交付：先通过统一编排器选择 standard_category 或 nonstandard_cross_category，生成统一 delivery-data.json；标准类目按固定 V2 流程处理，非标品或跨多个亚马逊类目时启用双口径模块；服装项目必须纳入面料战略和我司历史面料承接，所有工作簿、报告和多维表资产引用同一 run_id，最后发布并读回。"
+  default_prompt: "请基于我提供的已按 ASIN 合并的单表源数据完成受治理的市场分析：先校验字段并展示统计期、四维决策问题、指标价值、交叉分析和一/二级复合指标规划，等待我确认后再生成工作簿、报告或多维表资产；本 Skill 不执行跨表自动合并，所有产物引用同一 run_id，发布后完成读回。"

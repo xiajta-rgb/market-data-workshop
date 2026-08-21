@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from core.market_field_registry import DECISION_METRIC_KEYS, FIELD_REGISTRY_VERSION
 SPEC = importlib.util.spec_from_file_location("market_data", ROOT / "scripts" / "market_data.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
@@ -17,6 +19,10 @@ PROFILE_SPEC = importlib.util.spec_from_file_location("market_profile", ROOT / "
 PROFILE = importlib.util.module_from_spec(PROFILE_SPEC)
 assert PROFILE_SPEC and PROFILE_SPEC.loader
 PROFILE_SPEC.loader.exec_module(PROFILE)
+ATTRIBUTE_SPEC = importlib.util.spec_from_file_location("market_attribute_schema", ROOT / "scripts" / "core" / "market_attribute_schema.py")
+ATTRIBUTE = importlib.util.module_from_spec(ATTRIBUTE_SPEC)
+assert ATTRIBUTE_SPEC and ATTRIBUTE_SPEC.loader
+ATTRIBUTE_SPEC.loader.exec_module(ATTRIBUTE)
 
 required = {"T1 类目主表", "T2 类目分析批次表"}
 tables = {table["name"]: table for table in MODULE.FEISHU_SCHEMA["tables"]}
@@ -53,10 +59,26 @@ assert not PROFILE.manual_attribute("2025-11")
 assert not PROFILE.manual_attribute("月销量")
 assert PROFILE.launch_year("2024/5/1") == "2024"
 assert PROFILE.concentration_label(72, 300) == "高度集中"
-for reference in ("merge-contract.md", "pivot-contract.md", "ask-contract.md", "market-workflow-contract.md", "market-metrics-glossary.md", "source-module-coverage.md", "feishu-two-table-model.md", "feishu-report-workflow.md", "governance-roles.md", "operating-invariants.md", "publication-gates.md", "analysis-planning.md", "visual-design-system.md", "cloud-delivery-components.md", "user-practice-learning.md"):
+for reference in ("contracts/pivot-contract.md", "contracts/market-workflow-contract.md", "contracts/market-metrics-glossary.md", "delivery/source-module-coverage.md", "contracts/feishu-two-table-model.md", "delivery/feishu-report-workflow.md", "governance/governance-roles.md", "governance/operating-invariants.md", "delivery/publication-gates.md", "routes/analysis-planning.md", "delivery/visual-design-system.md", "delivery/cloud-delivery-components.md", "decision/user-practice-learning.md"):
     assert (ROOT / "references" / reference).is_file(), reference
-assert (ROOT / "scripts" / "business_practices.py").is_file()
-assert (ROOT / "scripts" / "approval_contract.py").is_file()
-assert (ROOT / "scripts" / "artifact_review.py").is_file()
+assert (ROOT / "references" / "contracts/decision-dimension-value-framework.md").is_file()
+assert (ROOT / "scripts" / "core/decision_value.py").is_file()
+assert FIELD_REGISTRY_VERSION == "MDF-FIELDS-3"
+assert set(DECISION_METRIC_KEYS) >= {"hit_product_count", "hit_rate"}
+delivery_contract = json.loads((ROOT / "assets" / "contracts/delivery-data-contract-v2.json").read_text(encoding="utf-8"))
+assert "decision_value" in delivery_contract.get("required_top_level_fields", [])
+assert (ROOT / "references" / "contracts/attribute-pivot-contract.md").is_file()
+assert (ROOT / "assets" / "registries/attribute-pivot-registry.json").is_file()
+registry = ATTRIBUTE.load_attribute_registry()
+assert registry["schema_version"] == "MDF-ATTRIBUTE-PIVOT-1"
+assert {group["id"] for group in registry["groups"]} >= {"material", "fit", "design"}
+assert {combo["id"] for combo in registry["combination_pivots"]} >= {"material_fit", "material_design", "fit_design"}
+assert (ROOT / "scripts" / "analysis" / "business_practices.py").is_file()
+assert (ROOT / "scripts" / "core" / "approval_contract.py").is_file()
+assert (ROOT / "scripts" / "analysis" / "artifact_review.py").is_file()
+assert (ROOT / "scripts" / "core" / "delivery_data_view.py").is_file()
+assert (ROOT / "scripts" / "governance" / "validate_delivery_data_v2.py").is_file()
 assert (ROOT / "references" / "knowledge-index.json").is_file()
+assert (ROOT / "assets" / "registries/case-pool-registry.json").is_file()
+assert (ROOT / "scripts" / "governance" / "validate_case_pool.py").is_file()
 print("contract validation passed")

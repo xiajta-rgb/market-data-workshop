@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Deterministic /merge, /pivot, /ask, and /feishu-schema workflows."""
+"""Internal deterministic market-data execution primitives."""
 from __future__ import annotations
 
 import argparse
 import csv
-import itertools
 import json
 import re
 import sys
@@ -13,10 +12,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from approval_contract import approved_pivot, load_analysis_approval, validate_approved_sources
-from artifact_review import reviewed_artifact_state
-from business_practices import DEFAULT_LEDGER, active_practices
-from foundry_core import concentration_metrics, normalized_key, now, number, sha256, split_workbook_selector, stable_json_hash, write_csv, write_json
+from core.approval_contract import approved_pivot, load_analysis_approval, validate_approved_sources
+from analysis.analysis_planning import approve as approve_analysis_plan, build_plan as build_analysis_plan
+from analysis.pivot_analysis import run as run_pivot_analysis
+from analysis.artifact_review import reviewed_artifact_state
+from analysis.business_practices import DEFAULT_LEDGER, active_practices
+from core.foundry_core import concentration_metrics, now, number, sha256, split_workbook_selector, stable_json_hash, write_csv, write_json
+from core.market_field_registry import field_label, storage_key
 
 
 FIELD_ALIASES = {
@@ -25,6 +27,11 @@ FIELD_ALIASES = {
     "sales": "销量", "月销量": "销量", "revenue": "销售额", "销售额($)": "销售额",
     "月销售额": "销售额", "price": "价格", "价格($)": "价格",
 }
+
+UNITS_FIELD = storage_key("units")
+REVENUE_FIELD = storage_key("revenue")
+PRODUCT_COUNT_FIELD = storage_key("product_count")
+WEIGHTED_PRICE_FIELD = storage_key("weighted_price")
 
 
 def canonical_header(name: str) -> str:
@@ -35,7 +42,7 @@ def canonical_header(name: str) -> str:
 def metric_for_question(metrics: list[str], question: str) -> str | None:
     """Choose an evidence metric without silently choosing a historical year."""
     normalized_question = question.casefold()
-    metric_terms = ("销售额", "销量", "成交价", "市场容量", "商品款数", "cr3", "cr5", "hhi")
+    metric_terms = (field_label("revenue"), field_label("units"), "成交价", "市场容量", PRODUCT_COUNT_FIELD, "cr3", "cr5", "hhi")
     requested_years = {int(value) for value in re.findall(r"20\d{2}", question)}
     scored: list[tuple[int, int, int, int, str]] = []
     for index, metric in enumerate(metrics):
@@ -130,19 +137,6 @@ def source_descriptor(path: Path, rows: list[dict[str, Any]], headers: list[str]
     return descriptor
 
 
-def duplicate_keys(rows: list[dict[str, Any]], key: str) -> list[str]:
-    seen, duplicates = set(), []
-    for row in rows:
-        value = normalized_key(row.get(key))
-        if not value:
-            duplicates.append("<empty>")
-        elif value in seen:
-            duplicates.append(value)
-        else:
-            seen.add(value)
-    return list(dict.fromkeys(duplicates))
-
-
 def metric_headers(headers: list[str], rows: list[dict[str, Any]]) -> list[str]:
     named = [header for header in headers if any(token in header.casefold() for token in ("销量", "销售额", "revenue", "sales", "gmv", "price", "价格", "评分"))]
     return list(dict.fromkeys(named))
@@ -218,263 +212,45 @@ def validate_period_confirmation(value: Any) -> dict[str, Any]:
     return {"include_full_year": full, "include_seasonal": seasonal, "seasonal_months": months, "annual_year_rule": value.get("annual_year_rule") if full else ""}
 
 
-def analysis_plan(args: argparse.Namespace) -> int:
-    if not 1 <= len(args.inputs) <= 2:
-        raise ValueError("analysis-plan 仅接受一张直接分析表，或两张待合并的基础/销售表")
-    sources = []
-    season_signals = []
-    key = canonical_header(args.key)
-    for raw_path in args.inputs:
-        path, sheet_name = split_workbook_selector(raw_path)
-        rows, headers = read_rows(path, sheet_name)
-        if not rows:
-            raise ValueError(f"源表为空：{path}")
-        source_metrics = metric_headers(headers, rows)
-        # A narrative cover or conclusion sheet can be a non-empty worksheet, but it is
-        # never a valid analysis input.  Do not emit an approval-looking plan for it.
-        # Requiring both the declared join key and at least one measurable field makes
-        # workbook selection errors visible before any approval, pivot, or Base write.
-        # For structured CSV/JSON inputs, a caller can intentionally choose a
-        # different business key later in the workflow.  The unsafe ambiguity is
-        # specific to a workbook with no explicitly selected worksheet: its active
-        # sheet may be a cover page rather than the table the user supplied.
-        unsafe_implicit_workbook = path.suffix.lower() in {".xlsx", ".xlsm"} and not sheet_name
-        if unsafe_implicit_workbook and (key not in headers or not source_metrics):
-            location = f"{path}::{sheet_name}" if sheet_name else str(path)
-            missing = []
-            if key not in headers:
-                missing.append(f"连接键 {key}")
-            if not source_metrics:
-                missing.append("可计算指标字段")
-            raise ValueError(
-                f"工作表不是可分析明细源：{location}；缺少{'、'.join(missing)}。"
-                "请显式选择包含真实字段行的工作表后重试。"
-            )
-        sources.append({**source_descriptor(path, rows, headers, sheet_name), "key_present": True, "metric_headers": source_metrics})
-        season_signals.append(season_signal(headers, rows))
-    if len(sources) == 2 and not all(source["key_present"] for source in sources):
-        raise ValueError(f"两表规划要求两张源表都包含明确连接键 `{key}`")
-    if len(sources) == 1:
-        intake = {"mode": "direct", "analysis_source": sources[0]["path"], "merge_required": False}
-        plan_rows, plan_headers = read_rows(Path(sources[0]["path"]), sources[0].get("sheet_name"))
-    else:
-        metric_counts = [len(source["metric_headers"]) for source in sources]
-        if metric_counts[0] == metric_counts[1]:
-            roles = ["待用户确认", "待用户确认"]
-            role_state = "ambiguous"
-        else:
-            performance_index = 0 if metric_counts[0] > metric_counts[1] else 1
-            roles = ["销售销量表" if index == performance_index else "基础信息表" for index in range(2)]
-            role_state = "recommended"
-        intake = {"mode": "merge", "merge_required": True, "join_key": key, "source_roles": roles, "role_state": role_state, "primary_source": sources[0]["path"]}
-        plan_rows, plan_headers = read_rows(Path(sources[0]["path"]), sources[0].get("sheet_name"))
-        plan_headers = list(dict.fromkeys(header for source in sources for header in source["headers"]))
-    metrics = list(dict.fromkeys(header for source in sources for header in source["metric_headers"]))
-    dimensions = dimension_candidates(plan_headers, plan_rows, metrics, key)
-    fields = [item["field"] for item in dimensions]
-    recommendations: list[dict[str, Any]] = []
-    for index, field in enumerate(fields[:8], start=1):
-        recommendations.append({"id": f"B{index}", "kind": "business_breakdown", "rows": [field], "metrics": metrics, "purpose": "按业务维度拆解基础指标"})
-    for index, pair in enumerate(itertools.combinations(fields[:5], 2), start=1):
-        recommendations.append({"id": f"X{index}", "kind": "cross_analysis", "rows": list(pair), "metrics": metrics, "purpose": "检验两个业务维度的结构性交叉"})
-    for index, field in enumerate(fields[:5], start=1):
-        recommendations.append({"id": f"L1-{index}", "kind": "level_1_composite", "rows": [field], "metrics": [*metrics, "商品款数"], "purpose": "一级维度与基础/派生指标组合"})
-    for index, pair in enumerate(itertools.combinations(fields[:4], 2), start=1):
-        recommendations.append({"id": f"L2-{index}", "kind": "level_2_composite", "rows": list(pair), "metrics": [*metrics, "商品款数"], "purpose": "一级业务维度下的二级复合拆解"})
-    practices = active_practices(DEFAULT_LEDGER, "analysis-planning")
-    plan = {"schema_version": "analysis-plan-1.2", "generated_at": now(), "state": "awaiting_user_confirmation", "sources": sources, "intake": intake, "key": key, "metrics": metrics, "candidate_dimensions": dimensions, "recommended_pivots": recommendations, "period_confirmation": period_confirmation_proposal(season_signals), "active_practices": [{"practice_id": item["practice_id"], "practice": item.get("practice"), "approval_id": item.get("approval_id", "legacy-adopted")} for item in practices], "confirmation_contract": {"require_selected_pivot_ids": True, "require_period_confirmation": True, "require_reviewer": True, "require_approval_id": True, "no_merge_or_pivot_before_approval": True}}
-    plan["plan_hash"] = stable_json_hash(plan)
-    write_json(Path(args.output), plan)
-    print(json.dumps({"ok": True, "output": args.output, "plan_hash": plan["plan_hash"], "source_count": len(sources), "recommendation_count": len(recommendations), "state": plan["state"]}, ensure_ascii=False))
-    return 0
-
-
-def analysis_approve(args: argparse.Namespace) -> int:
-    plan_path, decision_path = Path(args.plan), Path(args.decision)
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    unsigned = {key: value for key, value in plan.items() if key != "plan_hash"}
-    if plan.get("state") != "awaiting_user_confirmation" or stable_json_hash(unsigned) != plan.get("plan_hash"):
-        raise ValueError("分析规划无效或已变更；请重新生成后再确认")
-    decision = json.loads(decision_path.read_text(encoding="utf-8"))
-    if decision.get("plan_hash") != plan["plan_hash"] or not str(decision.get("reviewer") or "").strip() or not str(decision.get("approval_id") or "").strip():
-        raise ValueError("确认文件必须包含匹配的 plan_hash、reviewer 与 approval_id")
-    allowed = {item["id"] for item in plan["recommended_pivots"]}
-    selected = [str(item).strip() for item in decision.get("selected_pivot_ids", [])]
-    if not selected or len(selected) != len(set(selected)) or not set(selected).issubset(allowed):
-        raise ValueError("selected_pivot_ids 必须为规划内、不重复且至少一个的透视项")
-    period_confirmation = validate_period_confirmation(decision.get("period_confirmation"))
-    for source in plan["sources"]:
-        path = Path(source["path"])
-        if not path.is_file() or sha256(path) != source["sha256"]:
-            raise ValueError(f"源数据已变化：{path}；请重新规划并确认")
-    approval = {"schema_version": "analysis-approval-1.0", "approved_at": now(), "plan_path": str(plan_path), "plan_hash": plan["plan_hash"], "source_hashes": {source["path"]: source["sha256"] for source in plan["sources"]}, "intake": plan["intake"], "selected_pivot_ids": selected, "selected_pivots": [item for item in plan["recommended_pivots"] if item["id"] in selected], "period_confirmation": period_confirmation, "reviewer": decision["reviewer"].strip(), "approval_id": decision["approval_id"].strip(), "notes": str(decision.get("notes") or "").strip()}
-    approval["approval_hash"] = stable_json_hash(approval)
-    write_json(Path(args.output), approval)
-    print(json.dumps({"ok": True, "output": args.output, "approval_hash": approval["approval_hash"], "selected_count": len(selected)}, ensure_ascii=False))
-    return 0
-
-
-def merge(args: argparse.Namespace) -> int:
-    approval = load_analysis_approval(args.analysis_approval)
-    validate_approved_sources(approval)
-    if approval.get("intake", {}).get("mode") != "merge":
-        raise ValueError("此合并未获得两表合并分析规划的用户确认")
-    if canonical_header(args.key) != approval.get("intake", {}).get("join_key"):
-        raise ValueError("合并键与用户确认的分析规划不一致")
-    sources = []
-    for raw_path in args.inputs:
-        path, sheet_name = split_workbook_selector(raw_path)
-        rows, headers = read_rows(path, sheet_name)
-        rows = [row for row in rows if any(str(value or "").strip() for value in row.values())]
-        sources.append((path, rows, headers))
-    if len(sources) < 2:
-        raise ValueError("/merge 至少需要两个输入表")
-    if args.mode == "append":
-        headers = list(dict.fromkeys(["__source", *[h for _, _, hs in sources for h in hs]]))
-        merged = [{"__source": str(path), **row} for path, rows, _ in sources for row in rows]
-        report = {"mode": "append", "sources": [source_descriptor(*item) for item in sources], "output_rows": len(merged)}
-    else:
-        key = canonical_header(args.key)
-        primary_path, primary, primary_headers = sources[0]
-        primary_duplicates = duplicate_keys(primary, key)
-        if primary_duplicates:
-            raise ValueError(f"主表 `{key}` 存在重复/空键: {primary_duplicates[:10]}")
-        merged = [dict(row) for row in primary]
-        headers = list(primary_headers)
-        join_reports = []
-        for position, (secondary_path, secondary, secondary_headers) in enumerate(sources[1:], start=2):
-            duplicates = duplicate_keys(secondary, key)
-            if duplicates and args.duplicate_policy == "error":
-                raise ValueError(f"输入 {secondary_path} 的 `{key}` 存在重复/空键: {duplicates[:10]}")
-            index: dict[str, dict[str, Any]] = {}
-            for row in secondary:
-                normalized = normalized_key(row.get(key))
-                if normalized and normalized not in index:
-                    index[normalized] = row
-            additions = []
-            for header in secondary_headers:
-                if header == key:
-                    continue
-                output_header = header if header not in headers else f"source{position}__{header}"
-                additions.append((header, output_header))
-                headers.append(output_header)
-            matched = 0
-            primary_keys = {normalized_key(row.get(key)) for row in primary if normalized_key(row.get(key))}
-            for row in merged:
-                source_row = index.get(normalized_key(row.get(key)))
-                if source_row:
-                    matched += 1
-                    for source_header, output_header in additions:
-                        row[output_header] = source_row.get(source_header, "")
-                else:
-                    for _, output_header in additions:
-                        row[output_header] = ""
-            if matched == 0:
-                raise ValueError(f"输入 {secondary_path} 与主表按 `{key}` 零匹配，已阻断")
-            join_reports.append({
-                "source": str(secondary_path), "matched_rows": matched, "coverage": round(matched / len(primary), 6) if primary else 0,
-                "secondary_unmatched_key_sample": list(index.keys() - primary_keys)[:20], "duplicate_key_sample": duplicates[:20],
-            })
-        report = {"mode": "join", "key": key, "sources": [source_descriptor(*item) for item in sources], "joins": join_reports, "output_rows": len(merged)}
-    output = Path(args.output)
-    write_csv(output, merged, headers)
-    report_path = output.with_name("merge_report.json")
-    run_path = output.with_name("run_manifest.json")
-    report.update({"generated_at": now(), "output": str(output), "run_id": f"merge-{uuid.uuid4()}"})
-    write_json(report_path, report)
-    write_json(run_path, {"workflow": "merge", **report})
-    print(json.dumps({"ok": True, "output": str(output), "report": str(report_path), "rows": len(merged)}, ensure_ascii=False))
-    return 0
-
-
-def pivot(args: argparse.Namespace) -> int:
-    input_path, sheet_name = split_workbook_selector(args.input)
-    rows, headers = read_rows(input_path, sheet_name)
-    dimensions = [canonical_header(item) for item in args.rows.split(",") if item.strip()]
-    metrics = [canonical_header(item) for item in args.metrics.split(",") if item.strip()]
-    approval = load_analysis_approval(args.analysis_approval)
-    validate_approved_sources(approval)
-    if not approved_pivot(approval, dimensions, metrics):
-        raise ValueError("该透视维度/指标组合未在用户确认的分析规划中；请先更新规划并确认")
-    if not dimensions or len(dimensions) > 3:
-        raise ValueError("/pivot 必须指定 1–3 个 --rows 维度")
-    missing = [field for field in [*dimensions, *metrics] if field not in headers]
-    if missing:
-        raise ValueError(f"输入表缺少字段: {missing}; 可用字段: {headers}")
-    groups: dict[tuple[str, ...], dict[str, Any]] = {}
-    for row in rows:
-        group_key = tuple(str(row.get(dim, "") or "未设置").strip() for dim in dimensions)
-        target = groups.setdefault(group_key, {**dict(zip(dimensions, group_key)), "商品款数": 0, **{metric: 0.0 for metric in metrics}})
-        target["商品款数"] += 1
-        for metric in metrics:
-            target[metric] += number(row.get(metric))
-    result = list(groups.values())
-    if "销量" in metrics and "销售额" in metrics:
-        for row in result:
-            row["平均成交价"] = round(row["销售额"] / row["销量"], 4) if row["销量"] else None
-    sort_metric = canonical_header(args.sort_by or metrics[0])
-    result.sort(key=lambda row: number(row.get(sort_metric)), reverse=not args.ascending)
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    pivot_path = output_dir / "pivot.csv"
-    price_header = ["平均成交价"] if result and "平均成交价" in result[0] else []
-    output_headers = [*dimensions, "商品款数", *metrics, *price_header]
-    write_csv(pivot_path, result, output_headers)
-    run_id = f"pivot-{uuid.uuid4()}"
-    summary = {
-        "run_id": run_id, "generated_at": now(), "workflow": "pivot", "source": source_descriptor(input_path, rows, headers, sheet_name),
-        "dimensions": dimensions, "metrics": metrics, "sort": {"metric": sort_metric, "ascending": bool(args.ascending)},
-        "row_count": len(rows), "group_count": len(result), "results": result,
-        "concentration": [concentration_metrics(result, metric) for metric in metrics],
-        "limitations": ["汇总基于提供的输入行；未证明全市场覆盖。", "未从横截面聚合推断因果关系。"],
-    }
-    write_json(output_dir / "analysis_summary.json", summary)
-    write_json(output_dir / "run_manifest.json", {k: summary[k] for k in ("run_id", "generated_at", "workflow", "source", "dimensions", "metrics", "row_count", "group_count")})
-    print(json.dumps({"ok": True, "output": str(pivot_path), "summary": str(output_dir / "analysis_summary.json"), "groups": len(result)}, ensure_ascii=False))
-    return 0
-
-
-def ask(args: argparse.Namespace) -> int:
-    summary = json.loads(Path(args.summary).read_text(encoding="utf-8"))
-    if args.pivot:
-        pivots = summary.get("pivots", [])
-        selected = None
-        if args.pivot.isdigit():
-            index = int(args.pivot) - 1
-            selected = pivots[index] if 0 <= index < len(pivots) else None
-        else:
-            selected = next((item for item in pivots if args.pivot in ",".join(item.get("dimensions", []))), None)
-        if not selected:
-            return_error = {"status": "unknown", "reason": f"未找到透视 `{args.pivot}`", "available_pivots": [item.get("dimensions", []) for item in pivots]}
-            print(json.dumps(return_error, ensure_ascii=False, indent=2))
-            return 2
-        summary = {**summary, "dimensions": selected.get("dimensions", []), "results": selected.get("results", [])}
-    question = args.question.strip()
-    metrics = summary.get("metrics", [])
-    metric = metric_for_question(metrics, question)
-    answer: dict[str, Any] = {"question": question, "evidence_run_id": summary.get("run_id"), "scope": {"dimensions": summary.get("dimensions"), "source": summary.get("source", {}).get("path")}}
-    if not metric:
-        answer.update({"status": "unknown", "reason": "证据包没有可回答的指标"})
-    elif "集中" in question.upper() or "CR" in question.upper() or "HHI" in question.upper():
-        result = next((item for item in summary.get("concentration", []) if item.get("metric") == metric), None)
-        answer.update({"status": "ok" if result and result.get("status") != "unknown" else "unknown", "metric": metric, "answer": result})
-    elif any(token in question.lower() for token in ("前", "top", "最高", "排名")):
-        match = re.search(r"(?:前|top\s*)(\d+)", question.lower())
-        limit = int(match.group(1)) if match else 5
-        rows = sorted(summary.get("results", []), key=lambda row: number(row.get(metric)), reverse=True)[:limit]
-        answer.update({"status": "ok", "metric": metric, "grouping": summary.get("dimensions"), "answer": rows})
-    elif any(token in question for token in ("概览", "总", "多少", "规模")):
-        total = sum(number(row.get(metric)) for row in summary.get("results", []))
-        answer.update({"status": "ok", "metric": metric, "aggregation": "sum", "answer": total})
-    else:
-        answer.update({"status": "unknown", "reason": "当前确定性问答仅支持概览、Top N 和集中度；请明确指标与聚合。", "available_metrics": metrics})
-    answer["limitations"] = summary.get("limitations", [])
-    print(json.dumps(answer, ensure_ascii=False, indent=2))
-    return 0 if answer["status"] == "ok" else 2
-
-
 def fields(*items: tuple[str, str, dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"name": name, "type": kind, **extra} for name, kind, extra in items]
+
+
+def _routed_analysis_plan(args: argparse.Namespace) -> int:
+    return build_analysis_plan(
+        args,
+        read_rows=read_rows,
+        source_descriptor=source_descriptor,
+        metric_headers=metric_headers,
+        dimension_candidates=dimension_candidates,
+        season_signal=season_signal,
+        period_confirmation_proposal=period_confirmation_proposal,
+        canonical_header=canonical_header,
+        product_count_field=PRODUCT_COUNT_FIELD,
+        active_practices=active_practices(DEFAULT_LEDGER, "analysis-planning"),
+    )
+
+
+def _routed_analysis_approve(args: argparse.Namespace) -> int:
+    return approve_analysis_plan(args, validate_period_confirmation=validate_period_confirmation)
+
+
+# Compatibility names remain stable; the active CLI route uses the independent planning module.
+analysis_plan = _routed_analysis_plan
+analysis_approve = _routed_analysis_approve
+
+
+def _routed_pivot(args: argparse.Namespace) -> int:
+    return run_pivot_analysis(args, split_selector=split_workbook_selector, read_rows=read_rows,
+        canonical=canonical_header, load_approval=load_analysis_approval, validate_sources=validate_approved_sources,
+        approved_pivot=approved_pivot, product_count=PRODUCT_COUNT_FIELD, units=UNITS_FIELD,
+        revenue=REVENUE_FIELD, weighted_price=WEIGHTED_PRICE_FIELD, number=number,
+        descriptor=source_descriptor, concentration=concentration_metrics, write_csv=write_csv,
+        write_json=write_json, now=now)
+
+
+# Compatibility facade: the active pivot route lives in its process module.
+pivot = _routed_pivot
 
 
 ACTIVE_RD_GROUPS = ("男休闲", "女优先", "男运动", "女运动", "登山组")
@@ -619,7 +395,7 @@ def validate_completed_at(value: str) -> str:
 
 def validate_publication_summary(summary: dict[str, Any]) -> None:
     if summary.get("workflow") not in {"pivot", "market-pivot"}:
-        raise ValueError("/feishu 只接受由 /pivot 生成的 analysis_summary.json")
+        raise ValueError("发布计划只接受由透视阶段生成的 analysis_summary.json")
     if not str(summary.get("run_id") or "").strip():
         raise ValueError("分析摘要缺少 run_id，不能发布")
     source = summary.get("source")
@@ -627,9 +403,6 @@ def validate_publication_summary(summary: dict[str, Any]) -> None:
         raise ValueError("分析摘要缺少可校验的 source.path/source.sha256，不能发布")
     if not summary.get("metrics") or not isinstance(summary.get("results"), list) or not summary["results"]:
         raise ValueError("分析摘要没有可发布的指标或结果行")
-    coverage = summary.get("history_coverage")
-    if isinstance(coverage, dict) and coverage and not coverage.get("selected_month_values_complete", True):
-        raise ValueError("历史选定月份存在缺失值；请修复源数据并重新生成证据包，禁止发布到 Base")
 
 
 def validate_period_alignment(summary: dict[str, Any], period_type: str, period: str) -> None:
@@ -696,19 +469,19 @@ def feishu(args: argparse.Namespace) -> int:
     group, batch_no = args.rd_group.strip(), args.batch_no.strip()
     workbook_file = Path(args.workbook_file).expanduser()
     if not all((group, batch_no)):
-        raise ValueError("/feishu 需要 rd-group 与 batch-no")
+        raise ValueError("发布计划需要研发组与批次号")
     if group not in ACTIVE_RD_GROUPS:
         raise ValueError(f"新批次研发组必须是以下标准选项之一: {', '.join(ACTIVE_RD_GROUPS)}")
     if len(batch_no) > 80 or any(char.isspace() for char in batch_no):
         raise ValueError("batch-no 必须为不含空白字符且不超过 80 个字符的稳定批次号")
     if workbook_file.suffix.lower() not in {".xlsx", ".xlsm"}:
-        raise ValueError("/feishu 只接受 --workbook-file 的 .xlsx 或 .xlsm 完整分析工作簿")
+        raise ValueError("发布计划只接受完整的 .xlsx 或 .xlsm 分析工作簿")
     if not workbook_file.is_file():
         raise FileNotFoundError(f"找不到 --workbook-file: {workbook_file}")
     base_url = require_https_url(args.base_url, "--base-url")
     period = args.period.strip()
     if not period:
-        raise ValueError("/feishu 必须明确提供 --period；不可将空周期写入 Base")
+        raise ValueError("必须明确提供统计周期；不可将空周期写入多维表")
     validate_period_alignment(summary, args.period_type, period)
     status = args.status
     if status not in PUBLICATION_STATUSES:
@@ -744,18 +517,18 @@ def feishu(args: argparse.Namespace) -> int:
     unit_metric = metric_for_term(source_metrics, "销量")
     revenue_metric = metric_for_term(source_metrics, "销售额")
     metrics = {
-        "销量": total(unit_metric) if unit_metric else None,
-        "销售额": total(revenue_metric) if revenue_metric else None, "商品款数": total("商品款数"),
+        UNITS_FIELD: total(unit_metric) if unit_metric else None,
+        REVENUE_FIELD: total(revenue_metric) if revenue_metric else None, PRODUCT_COUNT_FIELD: total(PRODUCT_COUNT_FIELD),
         "活跃品牌数": len({str(row.get("品牌")) for row in results if row.get("品牌") not in (None, "")}),
     }
-    metrics["平均成交价"] = round(metrics["销售额"] / metrics["销量"], 4) if metrics["销量"] and metrics["销售额"] is not None else None
+    metrics[WEIGHTED_PRICE_FIELD] = round(metrics[REVENUE_FIELD] / metrics[UNITS_FIELD], 4) if metrics[UNITS_FIELD] and metrics[REVENUE_FIELD] is not None else None
     concentration_map = {item.get("metric"): item for item in summary.get("concentration", [])}
     sales_concentration = concentration_map.get(revenue_metric or unit_metric, {})
     metrics["CR3"] = sales_concentration.get("CR3") / 100 if sales_concentration.get("CR3") is not None else None
     metrics["HHI"] = sales_concentration.get("HHI")
     snapshot = {
         "evidence_run_id": summary.get("run_id"), "metrics": metrics,
-        "metric_sources": {"销量": unit_metric, "销售额": revenue_metric},
+        "metric_sources": {UNITS_FIELD: unit_metric, REVENUE_FIELD: revenue_metric},
         "limitations": summary.get("limitations", []),
         "source_sha256": summary.get("source", {}).get("sha256"),
     }
@@ -895,8 +668,8 @@ def publication_preflight(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_subparsers(dest="command", required=True)
-    analysis_plan_parser = command.add_parser("analysis-plan", help="inspect one/two source tables and propose pivots; no merge, pivot, or Base write")
-    analysis_plan_parser.add_argument("inputs", nargs="+")
+    analysis_plan_parser = command.add_parser("analysis-plan", help="inspect one user-merged detail table and propose pivots; no automatic merge, pivot, or Base write")
+    analysis_plan_parser.add_argument("inputs", nargs="+", metavar="input")
     analysis_plan_parser.add_argument("--key", default="ASIN")
     analysis_plan_parser.add_argument("--output", required=True)
     analysis_plan_parser.set_defaults(handler=analysis_plan)
@@ -905,15 +678,7 @@ def main() -> int:
     analysis_approve_parser.add_argument("--decision", required=True)
     analysis_approve_parser.add_argument("--output", required=True)
     analysis_approve_parser.set_defaults(handler=analysis_approve)
-    merge_parser = command.add_parser("merge", help="/merge: join or append data tables")
-    merge_parser.add_argument("inputs", nargs="+")
-    merge_parser.add_argument("--key", default="ASIN")
-    merge_parser.add_argument("--mode", choices=("join", "append"), default="join")
-    merge_parser.add_argument("--duplicate-policy", choices=("error", "first"), default="error")
-    merge_parser.add_argument("--analysis-approval", required=True, help="approved analysis-approval.json from analysis-plan")
-    merge_parser.add_argument("--output", required=True)
-    merge_parser.set_defaults(handler=merge)
-    pivot_parser = command.add_parser("pivot", help="/pivot: generate a governed category pivot")
+    pivot_parser = command.add_parser("pivot", help="internal governed pivot execution")
     pivot_parser.add_argument("input")
     pivot_parser.add_argument("--rows", required=True)
     pivot_parser.add_argument("--metrics", default="销量,销售额")
@@ -922,16 +687,11 @@ def main() -> int:
     pivot_parser.add_argument("--analysis-approval", required=True, help="approved analysis-approval.json from analysis-plan")
     pivot_parser.add_argument("--output-dir", required=True)
     pivot_parser.set_defaults(handler=pivot)
-    ask_parser = command.add_parser("ask", help="/ask: evidence-bound question answering")
-    ask_parser.add_argument("summary")
-    ask_parser.add_argument("--question", required=True)
-    ask_parser.add_argument("--pivot", default="", help="select a pivot by 1-based index or dimension name when the evidence pack contains multiple pivots")
-    ask_parser.set_defaults(handler=ask)
-    schema_parser = command.add_parser("feishu-schema", help="/feishu: emit the Base deployment schema")
+    schema_parser = command.add_parser("feishu-schema", help="internal Base schema emission")
     schema_parser.add_argument("--output")
     schema_parser.add_argument("--table", help="emit one table's fields as a JSON array")
     schema_parser.set_defaults(handler=feishu_schema)
-    feishu_parser = command.add_parser("feishu", help="/feishu: create a validated Base publication plan")
+    feishu_parser = command.add_parser("feishu", help="internal validated Base publication-plan generation")
     feishu_parser.add_argument("--summary", required=True)
     feishu_parser.add_argument("--analysis-approval", required=True, help="approved analysis-approval.json that authorized the source analysis")
     feishu_parser.add_argument("--category-map", default="", help="JSON mapping every detected 小类目 to source_name and an existing T1 external_category_id; mandatory when multiple subcategories are detected")

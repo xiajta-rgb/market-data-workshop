@@ -28,7 +28,7 @@ def main() -> int:
     parser.add_argument("--doc", required=True)
     parser.add_argument("--history-images", required=True, type=int)
     parser.add_argument("--spreadsheet-token", required=True)
-    parser.add_argument("--delivery-data", default="", help="正式批次必须提供 build_full_delivery_v2.py 生成的 delivery-data.json")
+    parser.add_argument("--delivery-data", default="", help="正式批次必须提供 MDF-DELIVERY-DATA-2 的统一 delivery-data.json")
     parser.add_argument("--insights", default="", help="必须提供通过深度门禁的洞察 JSON")
     parser.add_argument("--required-sheets", default="", help="已废弃：V2 只接受固定模板子表")
     args = parser.parse_args()
@@ -38,20 +38,22 @@ def main() -> int:
         "--require-history-images", str(args.history_images),
         "--require-deep-insights",
     ])
-    template = run("validate_delivery_template.py", [
+    template = run("governance/validate_delivery_template.py", [
         "--doc", args.doc, "--spreadsheet-token", args.spreadsheet_token,
     ])
-    data = run("validate_delivery_data.py", ["--data", args.delivery_data]) if args.delivery_data else {"ok": False, "errors": ["missing canonical delivery-data.json"]}
-    insights = run("validate_insight_depth.py", ["--insights", args.insights]) if args.insights else {"ok": False, "errors": ["missing validated insights.json"]}
-    insight_alignment = run("validate_insight_alignment.py", ["--data", args.delivery_data, "--insights", args.insights]) if args.delivery_data and args.insights else {"ok": False, "errors": ["missing data or insights for alignment validation"]}
-    decision_quality = run("audit_decision_quality.py", ["--data", args.delivery_data, "--insights", args.insights, "--strict"]) if args.delivery_data and args.insights else {"ok": False, "errors": ["missing data or insights for decision-quality audit"]}
-    presented = run("validate_delivery_data_presented.py", ["--doc", args.doc, "--data", args.delivery_data]) if args.delivery_data else {"ok": False, "errors": ["missing canonical delivery-data.json"]}
-    planning = run("validate_project_decision_chain.py", ["--doc", args.doc])
-    research_summary = run("validate_research_summary.py", ["--doc", args.doc])
+    canonical = run("governance/validate_delivery_data_v2.py", ["--data", args.delivery_data]) if args.delivery_data else {"ok": False, "errors": ["missing canonical delivery-data.json"]}
+    data = run("governance/validate_delivery_data.py", ["--data", args.delivery_data]) if args.delivery_data else {"ok": False, "errors": ["missing canonical delivery-data.json"]}
+    insights = run("governance/validate_insight_depth.py", ["--insights", args.insights]) if args.insights else {"ok": False, "errors": ["missing validated insights.json"]}
+    insight_alignment = run("governance/validate_insight_alignment.py", ["--data", args.delivery_data, "--insights", args.insights]) if args.delivery_data and args.insights else {"ok": False, "errors": ["missing data or insights for alignment validation"]}
+    decision_quality = run("governance/audit_decision_quality.py", ["--data", args.delivery_data, "--insights", args.insights, "--strict"]) if args.delivery_data and args.insights else {"ok": False, "errors": ["missing data or insights for decision-quality audit"]}
+    presented = run("governance/validate_delivery_data_presented.py", ["--doc", args.doc, "--data", args.delivery_data]) if args.delivery_data else {"ok": False, "errors": ["missing canonical delivery-data.json"]}
+    planning = run("governance/validate_project_decision_chain.py", ["--doc", args.doc])
+    research_summary = run("governance/validate_research_summary.py", ["--doc", args.doc])
     result = {
-        "ok": bool(workbook.get("ok")) and bool(brief.get("ok")) and bool(template.get("ok")) and bool(data.get("ok")) and bool(insights.get("ok")) and bool(insight_alignment.get("ok")) and bool(decision_quality.get("ok")) and bool(presented.get("ok")) and bool(planning.get("ok")) and bool(research_summary.get("ok")),
+        "ok": bool(canonical.get("ok")) and bool(workbook.get("ok")) and bool(brief.get("ok")) and bool(template.get("ok")) and bool(data.get("ok")) and bool(insights.get("ok")) and bool(insight_alignment.get("ok")) and bool(decision_quality.get("ok")) and bool(presented.get("ok")) and bool(planning.get("ok")) and bool(research_summary.get("ok")),
         "full_delivery_version": "FULL_DELIVERY_V2",
         "workbook": workbook,
+        "canonical_data": canonical,
         "brief": brief,
         "template": template,
         "data": data,

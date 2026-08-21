@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from foundry_core import now, sha256, stable_json_hash, write_json  # noqa: E402
+from core.foundry_core import now, sha256, stable_json_hash, write_json  # noqa: E402
 
 
 MODES = {
@@ -30,6 +30,42 @@ MODES = {
 }
 
 
+def decision_value_skeleton() -> dict[str, Any]:
+    """Seed the canonical package with the four decision dimensions."""
+    policy_path = ROOT.parents[1] / "config" / "insight-policy.json"
+    try:
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        policy = {}
+    framework = policy.get("decision_value_framework", {}) or {}
+    specs = framework.get("dimension_specs", {}) or {}
+    dimensions = []
+    for dimension_id in framework.get("top_level_dimensions", []):
+        spec = specs.get(dimension_id, {}) or {}
+        dimensions.append({
+            "dimension_id": dimension_id,
+            "label": spec.get("label", dimension_id),
+            "decision_question": spec.get("decision_question", ""),
+            "metric_keys": list(spec.get("metric_keys", [])),
+            "execution_families": list(spec.get("execution_families", [])),
+            "decision_inputs": list(spec.get("decision_inputs", [])),
+            "status": "planned",
+            "missing_inputs": ["分析阶段尚未填充"],
+        })
+    return {
+        "schema_version": framework.get("schema_version", "MDF-DECISION-VALUE-V1"),
+        "status": "planned",
+        "dimensions": dimensions,
+        "factor_registry_version": "MDF-FIELDS-3",
+        "source_policy": str(policy_path),
+        "commercial_realization": framework.get("commercial_realization_policy", {
+            "default_mode": "reserved",
+            "activation": "explicit_user_request",
+            "skill": "profit-calculator",
+        }),
+    }
+
+
 def source_entry(raw: str) -> dict[str, Any]:
     path_text, separator, sheet = raw.rpartition("::")
     path = Path(path_text if separator else raw).expanduser().resolve()
@@ -44,13 +80,13 @@ def source_entry(raw: str) -> dict[str, Any]:
     }
 
 
-def build_package(mode: str, inputs: list[str], output_dir: Path, key: str) -> dict[str, Any]:
+def build_package(mode: str, inputs: list[str], output_dir: Path, key: str, run_id: str | None = None) -> dict[str, Any]:
     if mode not in MODES:
         raise ValueError(f"不支持的一级分析模式: {mode}")
     if not inputs:
         raise ValueError("至少需要一个来源文件")
     sources = [source_entry(item) for item in inputs]
-    run_id = f"mdf-{mode}-{uuid.uuid4().hex[:12]}"
+    run_id = run_id or f"mdf-{mode}-{uuid.uuid4().hex[:12]}"
     package: dict[str, Any] = {
         "schema_version": "MDF-DELIVERY-DATA-2",
         "run": {
@@ -80,6 +116,7 @@ def build_package(mode: str, inputs: list[str], output_dir: Path, key: str) -> d
             "excluded": [],
         },
         "periods": {"selected": [], "comparison": [], "status": "pending"},
+        "decision_value": decision_value_skeleton(),
         "metrics": {"summary": {}, "structures": {}, "lineage": {}},
         "evidence": {
             "join": {"key": key, "status": "pending", "matched": None, "coverage": None},
@@ -93,7 +130,7 @@ def build_package(mode: str, inputs: list[str], output_dir: Path, key: str) -> d
             "base_record": None,
         },
         "publication": {
-            "target_config": str(ROOT / "assets" / "default-feishu-target.json"),
+            "target_config": str(ROOT / "assets" / "targets/default-feishu-target.json"),
             "preflight": "required",
             "approval": "required",
             "readback": "required",
@@ -121,9 +158,10 @@ def main() -> int:
     parser.add_argument("--inputs", nargs="+", required=True, help="文件路径，可使用 workbook.xlsx::工作表名")
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--key", default="ASIN")
+    parser.add_argument("--run-id", default="", help="可选；由上层运行编排器统一分配的 run_id")
     args = parser.parse_args()
     try:
-        result = build_package(args.mode, args.inputs, Path(args.output_dir), args.key)
+        result = build_package(args.mode, args.inputs, Path(args.output_dir), args.key, args.run_id or None)
     except (OSError, ValueError) as error:
         print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False))
         return 2

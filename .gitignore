@@ -1,9 +1,16 @@
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
+.env
+.env.*
+!.env.example
 outputs/
+tmp/
 deployments/
 .lark-slides/
+.lark-doc/
+doc-fetch-resources/
 diagrams/
 *.xlsx
 *.xls

@@ -1,0 +1,98 @@
+{
+  "schema_version": "MDF-BUSINESS-PATTERNS-1",
+  "description": "商业模式知识库；把已计算的关系观察映射为可复核的企划模式，不替代事实计算。",
+  "governance": {
+    "owner": "market-data-foundry",
+    "evidence_scope": "amazon_onsite_only",
+    "excluded_evidence": ["站外趋势", "评论文本语义", "供应链成本和利润", "我司历史产品能力", "设计师主观判断"],
+    "promotion": "模式需绑定关系规则、解释假设、适用边界和策略问题；跨至少两个独立批次复现并人工复核后才能升级为强规则。",
+    "causality": "模式是证据支持的解释候选，不是因果证明。",
+    "language": {
+      "display_period_terms": ["当前周期", "对比周期", "连续周期", "上架阶段"],
+      "forbidden_display_terms": ["左期", "右期", "左右期", "动销率"],
+      "rule_link_requirement": "每个模式必须能回溯到关系 ID、事实 ID、比较基线和反证条件。"
+    },
+    "research_evidence": {
+      "minimum_case_fields": ["案例背景", "目标商品/组合", "关键指标", "采取动作", "结果", "失败或反证", "来源与日期"],
+      "minimum_replications": 2,
+      "promotion_states": ["candidate", "corroborated", "adopted", "retired"]
+    }
+  },
+  "pattern_catalog_scope": {
+    "implemented_pattern_count": 5,
+    "next_research_topics": [
+      "用户价值兑现：属性如何转成场景、体验和评价结果",
+      "生命周期进入：何时跟进、何时错过、何时收缩",
+      "组合角色配置：核心规模款、增长款、溢价款、探索款、验证款的投入边界",
+      "平台协同：同面料/版型/视觉语言跨品类延展是否提高成功密度",
+      "失败复盘：高销量但高退货、价格提升但效率下降、上新后快速衰减的反例"
+    ]
+  },
+  "patterns": [
+    {
+      "id": "market-opportunity-window",
+      "enabled_in_mvp": true,
+      "evidence_scope": "amazon_onsite_only",
+      "label": "市场机会窗口",
+      "trigger_relations": ["growth-source:demand_efficiency_expansion", "growth-source:efficiency_expansion", "combination-growth-efficiency:growth_and_efficiency_aligned"],
+      "interpretation": "样本内增长伴随供给或单款效率改善，且至少一个同源组合同时具备增长与效率，说明进入验证池的条件较完整。",
+      "strategy_questions": ["增长是否由真实效率改善支持", "优先进入哪条同源组合", "哪些反证会使机会窗口关闭"],
+      "strategy_direction": "优先验证增长与效率同向的同源组合，再围绕已被证据支持的要素扩展；不把全市场机会窗口写成确定需求。",
+      "boundary": "样本不是全市场普查；若价格上涨而销量/效率未改善，降级为价格贡献观察。",
+      "research_questions": ["真实立项时采用了什么进入时点", "投入后连续两个周期是否仍保持单款效率", "哪些条件会让窗口关闭"],
+      "evidence_required": ["同口径连续周期", "同源组合事实", "真实投入与结果记录"]
+    },
+    {
+      "id": "supply-competition-red-ocean",
+      "enabled_in_mvp": true,
+      "evidence_scope": "amazon_onsite_only",
+      "label": "供给扩张型竞争",
+      "trigger_relations": ["growth-source:supply_expansion"],
+      "interpretation": "款数增长而款均效率下降，规模增加更可能由供给扩张贡献，进入者竞争和分流风险上升。",
+      "strategy_questions": ["是否有差异化要素或企业资产抵消供给拥挤", "是否应收缩宽泛铺货", "价格下行是否放大风险"],
+      "strategy_direction": "避免无差异扩 SKU；只保留有同源效率或企业承接证据的窄组合验证。",
+      "boundary": "款均效率下降可能受库存、投放或周期差异影响，不能单独证明红海因果。",
+      "research_questions": ["扩 SKU 的真实目标是覆盖需求还是跟随竞品", "运营投入是否改变了单款效率", "哪些差异化动作真正减少了分流"],
+      "evidence_required": ["款数与款均销量连续变化", "品牌/主体集中度", "运营投放或库存背景"]
+    },
+    {
+      "id": "low-penetration-high-value-innovation",
+      "enabled_in_mvp": true,
+      "evidence_scope": "amazon_onsite_only",
+      "label": "低渗透高价值创新",
+      "trigger_relations": ["low-penetration-high-value:low_penetration_high_value"],
+      "interpretation": "要素渗透低但成功率高，可能存在未充分供给的高价值创新方向。",
+      "strategy_questions": ["成功是否由要素本身还是同源组合驱动", "是否具备我司研发/面料承接", "如何用小范围验证避免误判"],
+      "strategy_direction": "优先做同源组合验证和小规模扩展，不把低渗透直接当成蓝海。",
+      "boundary": "缺成功规则、爆款率或完整分母时，该模式必须为 not_available。",
+      "research_questions": ["低供给是需求未被满足还是用户不接受", "设计师/企划用什么小样或页面证据验证", "扩量后成功率是否保持"],
+      "evidence_required": ["要素供给占比", "成功规则与分母", "至少一个反证要素"]
+    },
+    {
+      "id": "combination-success-mechanism",
+      "enabled_in_mvp": true,
+      "evidence_scope": "amazon_onsite_only",
+      "label": "同源组合成功机制",
+      "trigger_relations": ["combination-scale-efficiency:scale_and_efficiency_aligned", "combination-growth-efficiency:growth_and_efficiency_aligned"],
+      "interpretation": "同一源记录的组合同时具备规模、增长和单款效率，优先于单维冠军作为商品配方候选。",
+      "strategy_questions": ["哪些要素必须共同出现", "哪些要素只是伴随而非必要", "反证组合是否正在收缩"],
+      "strategy_direction": "以同源组合为商品配方最小单元，先验证核心组合，再做同面料/版型的受控延展。",
+      "boundary": "只有单款效率高但组合同比收缩时，转为反证，不升级为成功机制。",
+      "research_questions": ["哪些属性是共同出现且不可替代", "组合扩展时哪一项改变会导致失败", "商品定义是否保留了同源证据"],
+      "evidence_required": ["同源交叉组合", "规模/增长/效率三类指标", "失败组合或收缩组合"]
+    },
+    {
+      "id": "brand-matrix-reuse",
+      "enabled_in_mvp": true,
+      "evidence_scope": "owned_history_plus_amazon_onsite",
+      "label": "核心能力多产品承载",
+      "trigger_relations": ["owned-matrix-reuse:reusable_asset"],
+      "interpretation": "我司已有成功资产与市场组合同维度映射，且未显示布局饱和，具备系列化承接候选。",
+      "strategy_questions": ["核心能力能否跨版型/内长/价格带复用", "当前布局是否已经饱和", "扩张边界是什么"],
+      "strategy_direction": "采用核心能力验证→同源要素延展→受控价格/版型覆盖的系列路径。",
+      "boundary": "只有做过或有销售额不等于成功资产；缺成功规则时只能标记 unverified_gap；必须保留历史品类、面料、场景或研发组别的对应证据。",
+      "research_questions": ["历史成功来自产品配方还是运营窗口", "能力迁移到新价格/版型后是否仍成立", "当前布局是否已造成内部蚕食"],
+      "evidence_required": ["我司历史与当前布局", "明确成功规则", "市场同源组合映射"]
+    }
+  ]
+}

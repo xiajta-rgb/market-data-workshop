@@ -1,0 +1,37 @@
+<h1>十三、Amazon站内MVP专家访谈架构</h1>
+<p>本轮访谈只解决一个问题：从 Amazon 站内数据中，复原专家如何发现数据背后的隐含产品机会，并把它沉淀为可生成选品卡的候选规则。访谈不做功能需求收集，也不从抽象观点开始。</p>
+<callout emoji="💡" background-color="light-blue" border-color="blue"><p><b>唯一主链：</b>站内信号 → 隐含机会 → 必要组合 → 反证边界 → 产品角色 → GTM企划理由。</p></callout>
+<h2>（一）案例准备：一个目标、一个对比、一个反例</h2>
+<p>每场访谈准备一个成功或高增长产品、一个类目/价格带/时间相近但结果较弱的对比产品，以及一个被放弃、未进入或后续失效的反例。访谈前预填 Amazon 事实：ASIN、上架时间、类目、价格、销量、排名、评分、评论、品牌、属性和同源组合表现。</p>
+<h2>（二）五步访谈流程</h2>
+<table>
+  <colgroup><col width="145"/><col width="340"/><col width="360"/><col width="220"/></colgroup>
+  <thead><tr><th background-color="light-gray"><p>步骤</p></th><th background-color="light-gray"><p>核心问题</p></th><th background-color="light-gray"><p>固定追问</p></th><th background-color="light-gray"><p>产出</p></th></tr></thead>
+  <tbody>
+    <tr><td><p>1. 锁定决策</p></td><td><p>当时具体选择了什么，放弃了什么？</p></td><td><p>决策时间、备选产品、决策前掌握的信息与最终结果</p></td><td><p>案例、对比项、决策状态</p></td></tr>
+    <tr><td><p>2. 找到信号</p></td><td><p>Amazon 数据中什么信号最先触发你的判断？</p></td><td><p>哪个是表面现象，哪个证据真正改变了优先级？</p></td><td><p>触发信号、关键异常</p></td></tr>
+    <tr><td><p>3. 还原机会</p></td><td><p>这个信号背后的真实机会是什么？</p></td><td><p>是需求增长、竞品结构空位，还是商品组合机会？为什么相似案例没有成立？</p></td><td><p>隐含机会机制</p></td></tr>
+    <tr><td><p>4. 判断边界</p></td><td><p>哪些条件必须同时成立，什么反证会让你放弃？</p></td><td><p>样本、排名、款均效率、价格、属性组合、竞争集中度是否存在否决信号？</p></td><td><p>必要条件、反证、适用边界</p></td></tr>
+    <tr><td><p>5. 形成卡片</p></td><td><p>为什么现在做、做什么组合、承担什么角色？</p></td><td><p>如果只保留三条证据，分别对应哪些 Amazon 事实？</p></td><td><p>产品定义、GTM理由、候选规则</p></td></tr>
+  </tbody>
+</table>
+<h2>（三）四类证据只作为追问视角</h2>
+<p><b>市场视角：</b>增长来自销量、款数、价格还是款均效率？市场处于扩散、增长、成熟还是衰退？如果销量增长但款均效率下降，是否仍然进入？</p>
+<p><b>竞争视角：</b>哪些站内品牌或产品已经验证方向？成功来自单一属性还是组合？供给是过度集中、同质化还是变体不足？哪个结构位置仍然可以切入？</p>
+<p><b>产品视角：</b>真正的创新点是什么？哪些属性必须共同出现？哪个是核心属性，哪个只是伴随属性？有没有相同属性但组合不同、结果更弱的产品？正式选品卡必须优先引用同源组合。</p>
+<p><b>企业视角：</b>为什么当时认为我司能做？依赖什么历史产品、研发组别或供应链能力？MVP 阶段没有历史数据映射时，只记录为 <b>expert claim</b>，不直接写成我司优势。</p>
+<h2>（四）选品卡和 GTM企划理由</h2>
+<p>每张正式选品卡至少包含：市场趋势、竞品布局、同源创新组合、低维指标证据、产品角色、适用边界、不采纳条件和 GTM企划理由。</p>
+<p><b>GTM企划理由固定句式：</b>亚马逊【类目/价格带】在【周期】呈现【规模、增长或单款效率变化】，站内竞品已验证【方向】，但在【属性/版型/功能/价格/场景组合】上仍存在结构差异。基于同源组合【具体组合】及其相对【基线】的表现，当前适合作为【主线/增长/补位/探索】；若出现【反证条件】，则不进入当前主线。</p>
+<h2>（五）访谈记录到规则沉淀</h2>
+<table>
+  <colgroup><col width="190"/><col width="330"/><col width="300"/><col width="220"/></colgroup>
+  <thead><tr><th background-color="light-gray"><p>记录内容</p></th><th background-color="light-gray"><p>选品卡字段</p></th><th background-color="light-gray"><p>现有 Skill 对接</p></th><th background-color="light-gray"><p>状态要求</p></th></tr></thead>
+  <tbody>
+    <tr><td><p>站内信号与比较</p></td><td><p>市场趋势、低维指标证据</p></td><td><p>relationship-rule-registry</p></td><td><p>事实、基线、周期齐全</p></td></tr>
+    <tr><td><p>隐含机会机制</p></td><td><p>组合洞察、机会分层</p></td><td><p>business-pattern-registry</p></td><td><p>候选解释，不写因果定论</p></td></tr>
+    <tr><td><p>必要组合</p></td><td><p>交叉组合、商品配方</p></td><td><p>product-definition-contract</p></td><td><p>同源证据；否则为组合假设</p></td></tr>
+    <tr><td><p>GTM理由与反证</p></td><td><p>GTM理由、边界、不采纳条件</p></td><td><p>insight-template-registry + decision-intelligence-loop</p></td><td><p>每个判断可回溯</p></td></tr>
+  </tbody>
+</table>
+<p><b>完整卡片门禁：</b>必须有 Amazon 市场事实、竞品结构事实、同源组合事实、至少一条反证、明确产品角色和 GTM企划理由。缺少同源组合进入组合假设池；缺少反证不能标记为完整卡片；单个案例沉淀的规则只能是 <b>candidate_only</b>，不能直接升级为硬门禁。</p>

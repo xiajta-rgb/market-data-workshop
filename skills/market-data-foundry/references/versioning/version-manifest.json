@@ -1,0 +1,24 @@
+{
+  "schema_version": "MDF-SKILL-VERSION-1",
+  "skill": "market-data-foundry",
+  "current_version": "0.5.0",
+  "version_state": "active",
+  "effective_date": "2026-08-19",
+  "history_file": "versioning/change-records.jsonl",
+  "compatibility_policy": "保留 SKILL.md、scripts/、assets/ 和 references/knowledge-index.json、references/route-coverage.json 作为稳定入口；references 下的分类目录可继续扩展，新增经验不得覆盖旧记录。",
+  "release_scope": [
+    "四维决策矩阵：洞察/创新/爆款/矩阵",
+    "四维决策问题、指标价值与研发动作契约",
+    "款均销量作为默认单款效率指标；款均销售额保留为可选兼容字段",
+    "显式成功规则驱动爆款款数与爆款率",
+    "五类执行信号族与四个顶层维度的分层说明",
+    "四维状态接入 insight-evidence、analysis-facts 与 MDF-DELIVERY-DATA-2",
+    "HTML 决策价值矩阵升级为指标值/比较/价值/动作/边界",
+    "HTML 历史基因、迁移、相邻扩张与当前布局矩阵",
+    "兑现力仅保留位置；用户明确提出利润测算时才接入 profit-calculator",
+    "项目立项经验蒸馏与系列进入机制",
+    "references 分类目录迁移",
+    "scripts/core、scripts/analysis、scripts/delivery、scripts/governance、scripts/tools、scripts/tests、scripts 根入口边界",
+    "经验版本与证据记录"
+  ]
+}

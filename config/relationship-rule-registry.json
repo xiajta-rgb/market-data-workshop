@@ -1,0 +1,153 @@
+{
+  "schema_version": "MDF-RELATION-RULES-1",
+  "description": "确定性关系计算规则库；只计算可复核的变量关系，不直接生成企划结论。",
+  "governance": {
+    "owner": "market-data-foundry",
+    "input_scope": "amazon_onsite_only",
+    "allowed_input_sources": ["Amazon onsite category data"],
+    "excluded_input_sources": ["站外趋势", "评论文本语义", "供应链成本和利润", "我司历史产品能力", "线下渠道", "设计师主观判断"],
+    "promotion": "新增规则必须有明确输入、公式、输出状态和反证边界；单批次经验不得直接改写硬规则。",
+    "missing_input": "输入不完整时输出 not_available 和缺失字段，不用常识补齐。",
+    "language": {
+      "rule_and_insight_display": "使用业务可读的当前周期、对比周期、变化率、单款效率等名称。",
+      "technical_compatibility": "证据包内部可以保留旧字段别名，但不得出现在规则标题、洞察正文、比较基线或企划提问中。",
+      "forbidden_display_terms": ["左期", "右期", "左右期", "动销率", "有销量款式占比"]
+    }
+  },
+  "metric_dictionary": [
+    {
+      "key": "current_period",
+      "label": "当前周期",
+      "definition": "本次研究选定的最新可比统计周期。",
+      "unit": "周期",
+      "decision_use": "说明当前市场规模、需求效率和价格承载。"
+    },
+    {
+      "key": "comparison_period",
+      "label": "对比周期",
+      "definition": "与当前周期长度、月份范围和样本口径一致的历史基准周期。",
+      "unit": "周期",
+      "decision_use": "判断增长、收缩或结构变化。"
+    },
+    {
+      "key": "change_rate",
+      "label": "变化率",
+      "definition": "（当前周期指标 − 对比周期指标）÷ 对比周期指标。",
+      "unit": "%",
+      "decision_use": "描述变化方向和幅度；对比周期为 0 时为未知。"
+    },
+    {
+      "key": "per_style_units",
+      "label": "款均销量",
+      "definition": "指定周期销量 ÷ 同一口径款数。",
+      "unit": "件/款",
+      "decision_use": "衡量单款平均需求承载，即单款效率。"
+    },
+    {
+      "key": "weighted_price",
+      "label": "均价",
+      "definition": "指定周期销售额 ÷ 指定周期销量。",
+      "unit": "货币/件",
+      "decision_use": "判断成交价格带和需求承载的共现关系，不单独证明支付意愿。"
+    }
+  ],
+  "coverage": {
+    "implemented_rule_count": 6,
+    "implemented_rule_scope": ["增长来源", "同源组合规模与效率", "同源组合增长与效率", "价格与需求承载", "低渗透高价值", "我司历史资产映射"],
+    "research_backlog": [
+      {
+        "id": "competition-concentration",
+        "label": "竞争集中度与进入难度",
+        "required_inputs": ["品牌/主体销售额占比", "CR3/CR5/CR10", "HHI", "同期款数占比"],
+        "promotion_requirement": "先在至少两个独立类目批次验证集中度与进入策略的对应关系，再实现为确定性规则。"
+      },
+      {
+        "id": "price-band-efficiency",
+        "label": "价格带规模与效率",
+        "required_inputs": ["价格带款数", "价格带销量", "价格带销售额", "价格带款均销量", "全池款均销量"],
+        "promotion_requirement": "明确价格带边界和最低样本量，保留高价高效、低价高效与高价低效反证。"
+      },
+      {
+        "id": "attribute-lifecycle",
+        "label": "要素生命周期与扩散",
+        "required_inputs": ["上架月份/季度", "要素款数", "要素销量", "要素款均销量", "连续周期"],
+        "promotion_requirement": "至少覆盖三个连续周期，区分扩散、成熟、衰退和一次性爆发。"
+      },
+      {
+        "id": "demand-supply-gap",
+        "label": "需求强度与供给密度错位",
+        "required_inputs": ["要素销量占比", "要素销售额占比", "要素款数占比", "最低样本量"],
+        "promotion_requirement": "同一来源、同一周期、同一分母；不得以低供给直接命名蓝海。"
+      },
+      {
+        "id": "user-value-evidence",
+        "label": "属性与用户价值证据",
+        "required_inputs": ["评价/问答原文", "退货原因", "场景标签", "属性变体"],
+        "promotion_requirement": "先作为证据关联，不将文本共现直接升级为销量因果。"
+      },
+      {
+        "id": "portfolio-role-fit",
+        "label": "产品角色与组合协同",
+        "required_inputs": ["历史成功款", "当前在售布局", "价格带", "系列/面料/版型", "款均销量"],
+        "promotion_requirement": "至少两个批次复核核心款、增长款、溢价款、探索款和验证款的角色边界。"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "growth-source",
+      "evidence_scope": "amazon_onsite_only",
+      "label": "增长来源：供给、需求效率或混合",
+      "detector": "market_growth_source",
+      "inputs": ["销量同比", "款数同比", "款均销量同比", "均价同比"],
+      "outputs": ["demand_efficiency_expansion", "supply_expansion", "efficiency_expansion", "contraction_or_mixed"],
+      "boundary": "仅描述给定样本和可比周期内的贡献关系，不证明消费者因果。"
+    },
+    {
+      "id": "combination-scale-efficiency",
+      "evidence_scope": "amazon_onsite_only",
+      "label": "同源组合：规模与单款效率关系",
+      "detector": "combination_scale_efficiency",
+      "inputs": ["候选组合销售额占比", "当前周期款均销量", "候选池款均销量"],
+      "outputs": ["scale_and_efficiency_aligned", "scale_or_efficiency_only", "neither"],
+      "boundary": "组合规模和款均效率必须使用同一候选池基准，不能拼接不同源记录的单维冠军。"
+    },
+    {
+      "id": "combination-growth-efficiency",
+      "evidence_scope": "amazon_onsite_only",
+      "label": "同源组合：增长与效率关系",
+      "detector": "combination_growth_efficiency",
+      "inputs": ["销售额变化率", "销量变化率", "当前周期款均销量"],
+      "outputs": ["growth_and_efficiency_aligned", "growth_without_efficiency", "efficiency_with_contraction", "insufficient"],
+      "boundary": "销售额同比为负时只能作为收缩反证；价格变化不能单独解释为需求增长。"
+    },
+    {
+      "id": "price-demand-alignment",
+      "evidence_scope": "amazon_onsite_only",
+      "label": "价格与需求承载关系",
+      "detector": "price_demand_alignment",
+      "inputs": ["当前周期均价", "候选池加权均价", "当前周期销量", "当前周期款均销量"],
+      "outputs": ["mainstream_price_with_demand", "price_premium_with_demand", "price_or_demand_only", "insufficient"],
+      "boundary": "只描述成交价格与需求承载的共现，不推导毛利、支付意愿或价格因果。"
+    },
+    {
+      "id": "low-penetration-high-value",
+      "evidence_scope": "amazon_onsite_only",
+      "label": "低渗透高价值要素",
+      "detector": "penetration_success",
+      "inputs": ["要素渗透率", "要素爆款率", "类目爆款率"],
+      "outputs": ["low_penetration_high_value", "not_supported"],
+      "boundary": "缺少明确成功规则、渗透率或爆款率时不得生成该关系。"
+    },
+    {
+      "id": "owned-matrix-reuse",
+      "enabled_in_mvp": true,
+      "evidence_scope": "owned_history_plus_amazon_onsite",
+      "label": "我司历史资产与市场组合映射",
+      "detector": "owned_matrix_mapping",
+      "inputs": ["市场组合", "我司品类/面料/研发组别", "历史成功规则"],
+      "outputs": ["reusable_asset", "layout_saturated", "unverified_gap", "not_available"],
+      "boundary": "历史销售额不自动等于成功率、可复制能力或研发优势。"
+    }
+  ]
+}

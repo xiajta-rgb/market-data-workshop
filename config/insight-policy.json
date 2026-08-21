@@ -1,0 +1,220 @@
+{
+  "schema_version": "MDF-INSIGHT-POLICY-1",
+  "description": "洞察候选信号与 AI 输出边界；不承载类目专属结论文案。",
+  "mvp_scope": {
+    "profile": "amazon_onsite_plus_owned_history",
+    "label": "MVP｜Amazon站内类目数据 + 我司历史产品",
+    "included_sources": ["类目", "ASIN", "父ASIN", "品牌", "卖家", "上架时间", "价格", "价格带", "销量", "销售额", "大类排名", "小类排名", "评分", "评论数", "商品属性", "同源组合", "连续周期表现", "我司历史产品、品类、面料、场景、研发组别和成功等级"],
+    "excluded_sources": ["站外趋势", "评论文本语义", "供应链成本和利润", "线下渠道", "设计师主观判断"],
+    "template_allowlist": ["market-entry", "element-combination", "seasonal-assortment", "owned-asset-bridge"],
+    "template_blocklist": [],
+    "formal_card_status": ["available"],
+    "candidate_pool_status": ["partial", "candidate_only", "not_available"],
+    "ownership_status": "available_if_history_evidence",
+    "ownership_display": "我司承接：基于历史产品证据判断",
+    "gtm_reason_slots": ["市场趋势", "竞品布局", "同源创新组合", "产品角色", "反证边界"],
+    "evidence_scope_label": "Amazon onsite category data + owned history"
+  },
+  "decision_value_framework": {
+    "schema_version": "MDF-DECISION-VALUE-V1",
+    "contract": "skills/market-data-foundry/references/contracts/decision-dimension-value-framework.md",
+    "top_level_dimensions": [
+      "market_force",
+      "innovation_force",
+      "hit_product",
+      "enterprise_matrix"
+    ],
+    "execution_signal_families": [
+      "market_force",
+      "element_force",
+      "combination_force",
+      "commercial_realization",
+      "enterprise_matrix"
+    ],
+    "commercial_realization_policy": {
+      "default_mode": "reserved",
+      "activation": "explicit_user_request",
+      "skill": "profit-calculator",
+      "html_behavior": "只预留兑现力位置，不主动补充利润测算模块"
+    },
+    "dimension_specs": {
+      "market_force": {
+        "label": "洞察｜市场力",
+        "decision_question": "市场有没有容量、需求和可进入的结构位置？",
+        "metric_keys": ["product_count", "units", "revenue", "per_style_units", "weighted_price", "share"],
+        "execution_families": ["market_force"]
+      },
+      "innovation_force": {
+        "label": "创新｜创新力",
+        "decision_question": "哪些产品要素或同源组合形成可感知的机会？",
+        "metric_keys": ["product_count", "units", "revenue", "per_style_units", "weighted_price", "hit_product_count", "hit_rate"],
+        "execution_families": ["element_force", "combination_force"]
+      },
+      "hit_product": {
+        "label": "爆款｜商业兑现综合判断",
+        "decision_question": "市场机会和创新机会能否转化为经营结果？",
+        "metric_keys": ["product_count", "units", "revenue", "weighted_price", "return_rate", "cost", "target_price", "gross_profit", "gross_margin"],
+        "execution_families": ["commercial_realization"],
+        "decision_inputs": ["market_force", "innovation_force", "enterprise_matrix"]
+      },
+      "enterprise_matrix": {
+        "label": "矩阵｜历史成功与当前布局",
+        "decision_question": "已验证机会如何迁移、扩张，或避免重复投入？",
+        "metric_keys": ["product_count", "units", "revenue", "per_style_units", "hit_product_count", "hit_rate", "rating", "return_rate"],
+        "execution_families": ["enterprise_matrix"]
+      }
+    },
+    "required_explanation_fields": [
+      "decision_question",
+      "metric_facts",
+      "comparison",
+      "metric_value",
+      "action",
+      "boundary"
+    ],
+    "status_values": [
+      "available",
+      "partial",
+      "candidate_only",
+      "not_available"
+    ],
+    "metric_aliases": {
+      "SKU数": "product_count",
+      "要素SKU数": "product_count",
+      "组合SKU数": "product_count",
+      "款均销售额": "per_style_revenue",
+      "爆款SKU数": "hit_product_count",
+      "爆款率": "hit_rate"
+    },
+    "hit_rule": {
+      "required_for": [
+        "hit_product_count",
+        "hit_rate",
+        "enterprise_matrix.success_rate"
+      ],
+      "required_inputs": [
+        "success_field",
+        "successful_values",
+        "aggregation",
+        "period_label"
+      ],
+      "default": "not_available"
+    }
+  },
+  "template_registry": "config/insight-template-registry.json",
+  "research_framework": "config/insight-research-framework.json",
+  "business_language": {
+    "period_terms": ["当前周期", "对比周期", "连续周期", "上架阶段"],
+    "metric_terms": ["变化率", "款均销量", "均价", "供给密度", "需求承载"],
+    "forbidden_display_terms": ["左期", "右期", "左右期", "动销率", "有销量款式占比"]
+  },
+  "template_selection": {
+    "mode": "allowlist",
+    "max_templates_per_run": 3,
+    "enabled_templates": ["market-entry", "element-combination", "seasonal-assortment", "owned-asset-bridge"],
+    "disabled_templates": []
+  },
+  "reasoning_contract": {
+    "schema_version": "MDF-INSIGHT-REASONING-1",
+    "max_items": 3,
+    "required_fields": [
+      "异常发现",
+      "关键变化",
+      "规律识别",
+      "成功机制",
+      "可复制条件",
+      "策略建议",
+      "证据引用",
+      "风险边界",
+      "关系引用",
+      "模式ID"
+    ],
+    "require_fact_refs": true,
+    "strategy_boundary": "策略建议必须落在证据支持的产品方向、组合选择或资源优先级；不得写成已批准开款、库存承诺或因果定论"
+  },
+  "ai_required_for_opportunities": true,
+  "model": "gpt-5.6-sol",
+  "reasoning_effort": "high",
+  "temperature": 0.2,
+  "max_tokens": 2600,
+  "request_timeout_seconds": 300,
+  "max_attempts": 2,
+  "card_count": {
+    "minimum": 1,
+    "maximum": 3
+  },
+  "product_card_gate": {
+    "formal_status": "available",
+    "candidate_status": ["partial", "candidate_only", "not_available"],
+    "missing_ownership_behavior": "我司承接：历史源无对应证据时明确标记未形成承接证据"
+  },
+  "candidate": {
+    "max_rows": 80,
+    "signal_rules": {
+      "min_styles": 1,
+      "scale_share_min": 0.15,
+      "growth_yoy_min": 0.1,
+      "contraction_yoy_max": -0.1,
+      "efficiency_multiplier": 1.25,
+      "price_alignment_tolerance": 0.2
+    }
+  },
+  "allowed_evidence_types": [
+    "same_record_combination",
+    "period_comparison",
+    "amazon_onsite_category_structure",
+    "owned_history_product_structure",
+    "owned_history_success_rule"
+  ],
+  "decision_signal_contract": {
+    "schema_version": "MDF-DECISION-SIGNAL-V1",
+    "ai_boundary": "signals_only",
+    "final_decision_owner": "企划",
+    "require_decision_signals": true,
+    "required_signal_fields": [
+      "signal_id",
+      "signal_family",
+      "signal_type",
+      "status",
+      "fact_ids",
+      "facts",
+      "comparison",
+      "meaning",
+      "boundary"
+    ],
+    "families": [
+      {
+        "id": "market_force",
+        "label": "洞察｜市场力",
+        "available_when": ["市场周期、类目、品牌或价格带字段可比"],
+        "signal_types": ["市场规模信号", "市场价值信号", "单款需求强度信号", "增长信号", "供给变化信号", "头部竞争信号", "主流价格信号", "需求价格信号"]
+      },
+      {
+        "id": "element_force",
+        "label": "创新｜产品要素力",
+        "available_when": ["面料、版型、功能、设计点或场景字段可结构化"],
+        "signal_types": ["要素样本信号", "要素需求规模信号", "要素单款表现信号", "要素商业效率信号", "要素增长信号", "行业开发趋势信号", "要素成功验证信号"]
+      },
+      {
+        "id": "combination_force",
+        "label": "创新｜产品要素组合",
+        "available_when": ["同一源记录存在两个及以上可组合要素"],
+        "signal_types": ["组合样本信号", "组合需求信号", "组合强度信号", "组合商业效率信号", "组合价格信号", "组合增长信号", "组合收缩反证"]
+      },
+      {
+        "id": "commercial_realization",
+        "label": "爆款｜商业兑现",
+        "available_when": ["成本、目标售价、毛利或历史转化字段已提供"],
+        "signal_types": ["成本基础", "盈利空间信号", "盈利能力信号", "市场价格适配信号", "溢价压力信号", "转化能力信号", "退货风险信号"]
+      },
+      {
+        "id": "enterprise_matrix",
+        "label": "矩阵｜历史成功与当前布局",
+        "available_when": ["我司历史成功字段、当前布局和市场组合可以按同一维度映射"],
+        "signal_types": ["复制信号", "布局饱和信号", "新探索信号", "延展信号", "经验衰减信号"]
+      }
+    ],
+    "status_values": ["available", "partial", "not_available", "candidate_only"],
+    "not_available_rule": "缺少成本、毛利、转化、爆款或完整历史成功字段时，只记录缺失输入，不得用常识补齐商业兑现或爆款结论。"
+  }
+}

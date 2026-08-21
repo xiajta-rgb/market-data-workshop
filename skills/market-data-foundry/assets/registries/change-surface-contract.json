@@ -1,0 +1,106 @@
+{
+  "schema_version": "MDF-CHANGE-SURFACE-1",
+  "name": "market-data-foundry-cross-layer-change-surface",
+  "description": "市场分析字段、透视、洞察和 HTML 交付的跨层变更登记。生成器、Skill 契约、校验器和回归测试必须保持同源。",
+  "entrypoints": [
+    "generate_market_report_v2.py",
+    "scripts/build_market_history_html.py"
+  ],
+  "layers": [
+    {
+      "id": "semantic_registry",
+      "label": "字段与指标注册",
+      "purpose": "统一可见字段、指标名称、别名、推导口径和版本",
+      "paths": [
+        "scripts/core/market_field_registry.py",
+        "references/contracts/market-field-registry.md"
+      ]
+    },
+    {
+      "id": "decision_value_framework",
+      "label": "四维决策价值与因子体系",
+      "purpose": "登记四个顶层决策维度、执行信号族、指标价值、动作和证据边界",
+      "paths": [
+        "references/contracts/decision-dimension-value-framework.md",
+        "../../config/insight-policy.json",
+        "../../config/insight-template-registry.json",
+        "scripts/core/decision_value.py"
+      ]
+    },
+    {
+      "id": "pivot_schema",
+      "label": "透视模块契约",
+      "purpose": "统一行列维度、指标顺序、时间上下文和二维热力图边界",
+      "paths": [
+        "scripts/core/market_pivot_schema.py",
+        "references/contracts/pivot-module-schema.md"
+      ]
+    },
+    {
+      "id": "analysis_generator",
+      "label": "事实与分析生成器",
+      "purpose": "从同源输入生成升维事实、透视结果、事实 ID 和组合候选",
+      "paths": [
+        "../../scripts/market_history_analysis.py",
+        "../../scripts/market_history_market.py",
+        "../../scripts/market_history_owned.py",
+        "../../scripts/market_history_evidence.py",
+        "scripts/core/insight_knowledge.py"
+      ]
+    },
+    {
+      "id": "html_renderer",
+      "label": "HTML 片段与页面渲染",
+      "purpose": "只把已生成的事实与模块片段渲染为统一页面，不在页面层重算指标",
+      "paths": [
+        "../../scripts/market_history_html_sections.py",
+        "scripts/core/market_history_html_renderer.py",
+        "scripts/core/html_schema.py",
+        "assets/html/mdf-product-definition-v1.css",
+        "assets/html/mdf-product-definition-v1.js"
+      ]
+    },
+    {
+      "id": "insight_pipeline",
+      "label": "AI 洞察与证据校验",
+      "purpose": "AI 只能解释同源组合候选，并逐条引用事实；失败时退回证据报告",
+      "paths": [
+        "scripts/generate_module_insights.py",
+        "../../config/relationship-rule-registry.json",
+        "../../config/business-pattern-registry.json",
+        "scripts/governance/validate_insight_evidence.py",
+        "scripts/governance/validate_insight_depth.py",
+        "scripts/governance/validate_decision_value.py"
+      ]
+    },
+    {
+      "id": "delivery_validation",
+      "label": "交付校验与回归",
+      "purpose": "验证字段、事实、时间口径、结构、治理和回归，而不是只检查数字存在",
+      "paths": [
+        "scripts/validate_market_history_html.py",
+        "scripts/governance/validate_delivery_data_v2.py",
+        "scripts/run_delivery.py",
+        "scripts/core/delivery_data_view.py",
+        "assets/contracts/delivery-data-contract-v2.json",
+        "scripts/validate_governance.py",
+        "scripts/tests/test_regressions.py"
+      ]
+    },
+    {
+      "id": "skill_contract",
+      "label": "Skill 与交付文档",
+      "purpose": "把跨层更新规则、模块边界、失败闭环和输出目录写成可执行契约",
+      "paths": [
+        "SKILL.md",
+        "references/delivery/html-delivery-contract.md",
+        "references/contracts/analysis-depth-contract.md"
+      ]
+    }
+  ],
+  "required_markers": [
+    "跨层变更",
+    "不要直接修改生成的 HTML",
+    "registries/change-surface-contract.json"
+  ]
+}

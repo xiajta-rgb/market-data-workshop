@@ -1,0 +1,61 @@
+{
+  "schema_version": "MDF-INSIGHT-TEMPLATE-1",
+  "description": "洞察层战略方向模板注册表；只规定问题和证据优先级，不规定固定文案或卡片格式。",
+  "selection_policy": {
+    "mode": "allowlist",
+    "max_templates_per_run": 3,
+    "enabled_templates": ["market-entry", "element-combination", "seasonal-assortment", "owned-asset-bridge"],
+    "disabled_templates": [],
+    "evidence_scope": "amazon_onsite_plus_owned_history",
+    "allow_human_override": true,
+    "human_feedback_path": "skills/market-data-foundry/references/decision/user-practice-learning.md"
+  },
+  "templates": [
+    {
+      "id": "market-entry",
+      "enabled": true,
+      "evidence_scope": "amazon_onsite_plus_owned_history",
+      "label": "市场进入与结构空位",
+      "strategic_question": "市场增长、价格带和款均效率共同指向哪条可进入的结构位置？",
+      "evidence_priority": ["period_comparison", "category_structure", "price_band", "brand_concentration"],
+      "required_questions": ["进入哪条市场主线", "规模与效率是否同向", "什么结构应收缩或回避"],
+      "boundary": "不得把样本结构写成全市场份额或因果结论"
+      ,"required_evidence": ["market_force", "combination_force", "counter_evidence"],
+      "gtm_reason_slots": ["市场趋势", "竞品布局", "创新组合", "产品角色", "反证边界"]
+    },
+    {
+      "id": "element-combination",
+      "enabled": true,
+      "evidence_scope": "amazon_onsite_plus_owned_history",
+      "label": "要素组合与商品配方",
+      "strategic_question": "哪些同源要素组合在规模、效率和增长之间形成可解释的商品机会？",
+      "evidence_priority": ["same_record_combination", "attribute_efficiency", "growth_contrast", "reverse_combination"],
+      "required_questions": ["哪个组合成立", "单维冠军是否被同源组合支持", "配方哪些部分仍是假设"],
+      "boundary": "不得跨记录拼接版型、面料、内长、场景或功能"
+      ,"required_evidence": ["market_force", "combination_force", "counter_evidence"],
+      "gtm_reason_slots": ["市场趋势", "竞品布局", "创新组合", "产品角色", "反证边界"]
+    },
+    {
+      "id": "owned-asset-bridge",
+      "enabled": true,
+      "evidence_scope": "owned_history_plus_amazon_onsite",
+      "label": "我司资产承接与空白",
+      "strategic_question": "竞品机会与我司历史品类、核心面料、研发组别和成功记录如何映射？",
+      "evidence_priority": ["owned_history_mapping", "owned_material", "owned_rd_group", "success_rule"],
+      "required_questions": ["我司能承接什么", "哪些方向已有布局或经验", "哪些空白没有历史证据支撑"],
+      "boundary": "历史销售额不自动等于成功率、研发能力或可复制性；只能输出有对应品类、面料、场景或研发组别证据的承接判断"
+    },
+    {
+      "id": "seasonal-assortment",
+      "enabled": true,
+      "evidence_scope": "amazon_onsite_plus_owned_history",
+      "label": "年度与旺季商品节奏",
+      "strategic_question": "全年容量与夏/冬旺季三个月月均销量如何共同决定商品组合节奏？",
+      "evidence_priority": ["annual_window", "peak_season_average", "seasonal_yoy", "price_shift"],
+      "required_questions": ["全年主线和旺季节奏是否一致", "旺季放大来自销量还是价格", "什么情况下不扩张"],
+      "boundary": "旺季月均不得年化，旺季总量不得替代全年总量",
+      "required_evidence": ["market_force", "combination_force", "counter_evidence"],
+      "gtm_reason_slots": ["市场趋势", "竞品布局", "创新组合", "产品角色", "反证边界"]
+    }
+  ]
+}

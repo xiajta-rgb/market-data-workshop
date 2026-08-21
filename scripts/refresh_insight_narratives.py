@@ -49,7 +49,7 @@ def text(data: dict) -> dict[str, str]:
         f"事实：{field(cat_one, '小类目')}为{field(cat_one, '款数'):.0f}款、{field(cat_one, '销量'):,.0f}件、${field(cat_one, '销售额_USD'):,.2f}；"
         f"{field(cat_two, '小类目')}为{field(cat_two, '款数'):.0f}款、{field(cat_two, '销量'):,.0f}件、${field(cat_two, '销售额_USD'):,.2f}。"
         f"比较：两类合计销量占2025全年{cat_units / total_units:.2%}、销售额占{cat_revenue / total_revenue:.2%}；品牌中{field(brand_one, '品牌')}以{field(brand_one, '销量'):,.0f}件、${field(brand_one, '销售额_USD'):,.2f}居首，款均销量{field(brand_one, '款均销量'):,.0f}件/款。"
-        f"含义：市场由两大短裤类目承接主要规模，品牌经营效率不能只看款数，应同时对比{field(brand_two, '品牌')}等头部品牌的销量、销售额与款均动销。"
+        f"含义：市场由两大短裤类目承接主要规模，品牌经营效率不能只看款数，应同时对比{field(brand_two, '品牌')}等头部品牌的销量、销售额与款均销量。"
     )
     history_text = (
         f"事实：我司86款历史产品逐款具备品名、父ASIN、图片、小类类目、研发组别及近一年销量、销售额，合计销量{hist_units:,.0f}件、销售额${hist_revenue:,.2f}。"
@@ -80,7 +80,7 @@ def refresh(data: dict, insight: dict) -> dict:
             "主题": "市场结构集中度与品牌效率",
             "事实指标": f"{field(first, '小类目')}销量{field(first, '销量'):,.0f}件、销售额${field(first, '销售额_USD'):,.2f}；{field(second, '小类目')}销量{field(second, '销量'):,.0f}件、销售额${field(second, '销售额_USD'):,.2f}；{field(lead_brand, '品牌')}款均销量{field(lead_brand, '款均销量'):,.0f}件/款。",
             "比较基线": f"两大类目合计占2025全年销量{(number(field(first, '销量')) + number(field(second, '销量'))) / total:.2%}；{field(lead_brand, '品牌')}以{field(lead_brand, '款数'):.0f}款实现{field(lead_brand, '销量'):,.0f}件销量。",
-            "业务含义": "结构已可按类目、品牌、属性与价格分层比较，核心决策应同时看规模、均价和款均动销，而不是仅看在售款数。",
+            "业务含义": "结构已可按类目、品牌、属性与价格分层比较，核心决策应同时看规模、均价和款均销量，而不是仅看在售款数。",
             "反证条件": "类目标签存在跨类目复合命名，复合标签应按原标签口径汇总，不可自行拆分后重算。",
             "置信边界": "本结论基于2025全年市场字段；不含渠道、地区和退货信息，不能解释销量形成的因果。",
         })
@@ -97,7 +97,7 @@ def refresh(data: dict, insight: dict) -> dict:
     if isinstance(insight.get("planning_design_conclusions"), list) and len(insight["planning_design_conclusions"]) >= 3:
         insight["planning_design_conclusions"][2] = {
             "决策主题": "长度与腰头取舍",
-            "可采纳结论": "以9\"作为长度主候选；腰头采用“纽扣常规承接规模、抽绳验证动销效率”的双线取舍。",
+            "可采纳结论": "以9\"作为长度主候选；腰头采用“纽扣常规承接规模、抽绳验证款式效率”的双线取舍。",
             "数据依据": "9\"覆盖100款、销量2,563,246件、销售额$68,027,035.40；纽扣常规销量1,633,652件，抽绳款均销量26,429件/款，高于纽扣常规的19,219件/款。",
             "适用边界": "长度与腰头为分别统计，只能作为企划优先级，不能推定某一长度与腰头组合必然更优。",
             "不采纳条件": "若目标场景明确需要可调节腰围，或抽绳组合首月款均销量未达到26,429件/款基准，则不提高抽绳开发权重。",
